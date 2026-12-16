@@ -78,7 +78,7 @@ class VisionBridge:
         self.model_pose_path = model_pose
         self.conf_threshold = conf_threshold
         self.iou_threshold = iou_threshold
-        self.device = device
+        self.device = device if device != "auto" else "cpu"
         self.host = host
         self.port = port
 
@@ -425,7 +425,7 @@ def parse_args():
     parser.add_argument("--model-pose", default="yolo11n-pose.pt", help="YOLO pose model")
     parser.add_argument("--conf", type=float, default=0.5, help="Confidence threshold")
     parser.add_argument("--iou", type=float, default=0.45, help="IoU threshold for NMS")
-    parser.add_argument("--device", default="auto", help="Device: auto, cpu, cuda, mps")
+    parser.add_argument("--device", default="cpu", help="Device: cpu, cuda, mps")
     parser.add_argument("--host", default="0.0.0.0", help="HTTP server host")
     parser.add_argument("--port", type=int, default=8000, help="HTTP server port")
     return parser.parse_args()
