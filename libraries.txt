@@ -1,0 +1,7 @@
+# Bibliotecas Arduino para AI Vision Pan/Tilt
+# Instalar via Library Manager ou Wokwi (diagram.json carrega automaticamente)
+
+ESP32Servo@^0.13.0
+Adafruit SSD1306@^2.5.7
+Adafruit GFX Library@^1.11.5
+ArduinoJson@^7.0.4

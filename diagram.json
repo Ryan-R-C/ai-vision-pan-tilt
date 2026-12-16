@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "author": "AI Vision Pan/Tilt",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-esp32-devkit-c-v4",
+      "id": "esp32",
+      "top": 60,
+      "left": 100,
+      "attrs": {}
+    },
+    {
+      "type": "servo",
+      "id": "servo_pan",
+      "top": 220,
+      "left": 60,
+      "attrs": {}
+    },
+    {
+      "type": "servo",
+      "id": "servo_tilt",
+      "top": 220,
+      "left": 380,
+      "attrs": {}
+    },
+    {
+      "type": "ssd1306",
+      "id": "oled",
+      "top": 380,
+      "left": 120,
+      "attrs": {}
+    },
+    {
+      "type": "led",
+      "id": "led_green",
+      "top": 20,
+      "left": 100,
+      "attrs": { "color": "green" }
+    },
+    {
+      "type": "led",
+      "id": "led_yellow",
+      "top": 20,
+      "left": 220,
+      "attrs": { "color": "yellow" }
+    },
+    {
+      "type": "led",
+      "id": "led_red",
+      "top": 20,
+      "left": 340,
+      "attrs": { "color": "red" }
+    },
+    {
+      "type": "resistor",
+      "id": "r1",
+      "top": 80,
+      "left": 100,
+      "attrs": { "resistance": "220" }
+    },
+    {
+      "type": "resistor",
+      "id": "r2",
+      "top": 80,
+      "left": 220,
+      "attrs": { "resistance": "220" }
+    },
+    {
+      "type": "resistor",
+      "id": "r3",
+      "top": 80,
+      "left": 340,
+      "attrs": { "resistance": "220" }
+    }
+  ],
+  "connections": [
+    ["esp32:18", "servo_pan:signal", "orange", ["h-20", "v-40"]],
+    ["esp32:3V3", "servo_pan:vcc", "red", ["h-10"]],
+    ["esp32:GND.1", "servo_pan:gnd", "black", ["h-10"]],
+    ["esp32:19", "servo_tilt:signal", "orange", ["h20", "v-40"]],
+    ["esp32:3V3", "servo_tilt:vcc", "red", ["h10"]],
+    ["esp32:GND.2", "servo_tilt:gnd", "black", ["h10"]],
+    ["esp32:21", "oled:SDA", "blue", ["v40", "h-60"]],
+    ["esp32:22", "oled:SCL", "yellow", ["v40", "h-60"]],
+    ["esp32:3V3", "oled:VCC", "red", ["h20"]],
+    ["esp32:GND.3", "oled:GND", "black", ["h20"]],
+    ["esp32:25", "r1:1", "green", ["v20"]],
+    ["r1:2", "led_green:A", "green", ["v10"]],
+    ["led_green:C", "esp32:GND.4", "black", ["h-20", "v20"]],
+    ["esp32:26", "r2:1", "yellow", ["v20"]],
+    ["r2:2", "led_yellow:A", "yellow", ["v10"]],
+    ["led_yellow:C", "esp32:GND.5", "black", ["h-10", "v20"]],
+    ["esp32:27", "r3:1", "red", ["v20"]],
+    ["r3:2", "led_red:A", "red", ["v10"]],
+    ["led_red:C", "esp32:GND.6", "black", ["h0", "v20"]]
+  ],
+  "dependencies": {}
+}
