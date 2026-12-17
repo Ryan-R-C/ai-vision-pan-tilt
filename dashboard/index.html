@@ -7,315 +7,125 @@
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #0f172a; color: #f8fafc; min-height: 100vh; }
-        .container { display: grid; grid-template-columns: 3fr 1fr; gap: 1rem; padding: 1rem; max-height: 100vh; overflow: hidden; }
-        .video-panel { background: #1e293b; border-radius: 0.75rem; padding: 1rem; border: 1px solid #334155; position: relative; overflow: hidden; }
-        .video-wrapper { width: 100%; height: 100%; background: #000; border-radius: 0.5rem; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-        .video-wrapper video { width: 100%; height: 100%; object-fit: cover; }
-        .video-empty { color: #94a3b8; font-size: 1.1rem; text-align: center; }
-        .overlay-controls { position: absolute; top: 1rem; right: 1rem; display: flex; gap: 0.5rem; z-index: 10; }
-        .btn { padding: 0.5rem 1rem; border: none; border-radius: 0.375rem; cursor: pointer; font-weight: 500; transition: all 0.2s; font-size: 0.875rem; }
+        .container { display: grid; grid-template-columns: 1fr; gap: 1rem; padding: 1rem; }
+        @media (min-width: 900px) { .container { grid-template-columns: 3fr 1fr; } }
+        
+        .video-panel { background: #1e293b; border-radius: 0.75rem; padding: 1rem; border: 1px solid #334155; position: relative; }
+        .video-wrapper { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 0.5rem; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+        .video-wrapper img { width: 100%; height: 100%; object-fit: contain; }
+        .video-empty { color: #94a3b8; font-size: 1.1rem; }
+        
+        .header { display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem; }
+        .fps-badge { background: #334155; padding: 0.25rem 0.75rem; border-radius: 0.375rem; font-size: 0.875rem; font-family: monospace; }
+        .controls { display: flex; gap: 0.5rem; }
+        .btn { padding: 0.5rem 1rem; border: none; border-radius: 0.375rem; cursor: pointer; font-weight: 500; }
         .btn-primary { background: #3b82f6; color: white; }
-        .btn-primary:hover { background: #2563eb; }
-        .btn-secondary { background: #475569; color: white; }
-        .btn-secondary:hover { background: #334155; }
         .btn-danger { background: #ef4444; color: white; }
-        .btn-danger:hover { background: #dc2626; }
         .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-        .data-panel { background: #1e293b; border-radius: 0.75rem; padding: 1rem; border: 1px solid #334155; overflow-y: auto; }
+
+        .data-panel { background: #1e293b; border-radius: 0.75rem; padding: 1rem; border: 1px solid #334155; }
         .section { margin-bottom: 1.5rem; }
-        .section:last-child { margin-bottom: 0; }
-        .section-title { font-size: 0.875rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #94a3b8; margin-bottom: 0.75rem; display: flex; align-items: center; gap: 0.5rem; }
-        .section-title::before { content: ''; width: 4px; height: 16px; background: #3b82f6; border-radius: 2px; }
-        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
-        .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; }
+        .section-title { font-size: 0.75rem; font-weight: 600; text-transform: uppercase; color: #94a3b8; margin-bottom: 0.5rem; }
         .card { background: #0f172a; border: 1px solid #334155; border-radius: 0.5rem; padding: 1rem; }
-        .card-title { font-size: 0.75rem; color: #64748b; margin-bottom: 0.5rem; text-transform: uppercase; letter-spacing: 0.025em; }
-        .card-value { font-size: 1.5rem; font-weight: 700; font-family: 'Courier New', monospace; color: #22d3ee; }
-        .card-value.warning { color: #fbbf24; }
-        .card-value.danger { color: #f87171; }
-        .detection-list { list-style: none; max-height: 200px; overflow-y: auto; border: 1px solid #334155; border-radius: 0.375rem; background: #0f172a; }
-        .detection-item { padding: 0.75rem; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; cursor: pointer; transition: background 0.2s; }
-        .detection-item:last-child { border-bottom: none; }
-        .detection-item:hover { background: #334155; }
-        .detection-item.selected { background: #1e40af; border-left: 3px solid #3b82f6; }
-        .det-info { display: flex; flex-direction: column; gap: 0.25rem; }
-        .det-label { font-weight: 600; font-size: 0.875rem; color: #f8fafc; }
-        .det-meta { font-size: 0.75rem; color: #94a3b8; font-family: 'Courier New', monospace; }
-        .det-actions { display: flex; gap: 0.5rem; }
-        .btn-small { padding: 0.25rem 0.5rem; font-size: 0.75rem; }
-        .status-indicator { display: inline-flex; align-items: center; gap: 0.5rem; }
-        .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; animation: pulse 2s infinite; }
-        .status-dot.connected { background: #22c55e; }
-        .status-dot.tracking { background: #3b82f6; }
-        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
-        .coord-display { font-family: 'Courier New', monospace; font-size: 1.125rem; font-weight: 600; }
-        .servo-gauge { width: 100%; height: 20px; background: #334155; border-radius: 10px; overflow: hidden; margin-top: 0.25rem; position: relative; }
-        .servo-fill { height: 100%; background: linear-gradient(90deg, #3b82f6, #22d3ee); transition: width 0.3s ease; }
-        .servo-needle { position: absolute; width: 2px; height: 24px; background: #f8fafc; left: 50%; top: -2px; transform: translateX(-50%); }
-        .connection-status { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1rem; }
-        .led { width: 10px; height: 10px; border-radius: 50%; }
-        .led-green { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
-        .led-yellow { background: #eab308; box-shadow: 0 0 8px #eab308; }
-        .led-red { background: #ef4444; box-shadow: 0 0 8px #ef4444; }
-        .led-off { background: #1e293b; box-shadow: none; border: 1px solid #334155; }
+        .card-value { font-size: 1.25rem; font-weight: 700; color: #22d3ee; font-family: monospace; }
+        .detection-item { padding: 0.5rem; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; cursor: pointer; }
+        .detection-item.selected { background: #1e40af; }
     </style>
 </head>
 <body>
     <div class="container">
         <div class="video-panel">
-            <div class="section-title">
-                <span>📹 Camera Feed</span>
-                <span id="fps-badge" style="margin-left: auto; background: #334155; padding: 0.125rem 0.5rem; border-radius: 0.25rem; font-size: 0.75rem;">FPS: --</span>
+            <div class="header">
+                <h2>📹 Camera Feed</h2>
+                <div class="fps-badge" id="fps-badge">FPS: --</div>
+                <div class="controls">
+                    <button class="btn btn-primary" id="btn-lock" onclick="toggleLock()" disabled>Lock Target</button>
+                    <button class="btn btn-danger" id="btn-unlock" onclick="unlockTarget()" disabled>Unlock</button>
+                </div>
             </div>
             <div class="video-wrapper">
-                <img id="camera-feed" src="" alt="Camera feed" style="width: 100%; height: 100%; object-fit: cover; display: none;">
-                <div class="video-empty" id="video-empty">Waiting for stream...</div>
-            </div>
-            <div class="overlay-controls">
-                <button class="btn btn-secondary" id="btn-lock" onclick="toggleLock()" disabled>Lock Target</button>
-                <button class="btn btn-danger" id="btn-unlock" onclick="unlockTarget()" disabled>Unlock</button>
+                <img id="camera-feed" src="/video_feed" alt="Camera feed" onerror="this.style.display='none'; document.getElementById('video-empty').style.display='block';">
+                <div class="video-empty" id="video-empty" style="display: none;">Waiting for stream...</div>
             </div>
         </div>
 
         <div class="data-panel">
-            <div class="connection-status">
-                <div class="status-indicator">
-                    <div class="status-dot" id="status-dot"></div>
-                    <span id="status-text">Disconnected</span>
-                </div>
-            </div>
-
             <div class="section">
-                <div class="section-title">🎯 Primary Target</div>
+                <div class="section-title" id="target-status">Status: Disconnected</div>
                 <div class="card">
-                    <div class="card-title">Tracking Status</div>
-                    <div class="card-value" id="target-status">No Target</div>
-                    <div class="card-title" style="margin-top: 1rem;">Lock ID</div>
-                    <div class="card-value" id="target-id">--</div>
+                    <div class="card-value" id="target-id">No Target</div>
                 </div>
             </div>
-
             <div class="section">
-                <div class="section-title">📐 Coordinates</div>
-                <div class="grid-2">
-                    <div class="card">
-                        <div class="card-title">Pan (X)</div>
-                        <div class="coord-display" id="coord-cx">0.000</div>
-                        <div class="servo-gauge">
-                            <div class="servo-fill" id="gauge-cx" style="width: 50%;"></div>
-                            <div class="servo-needle"></div>
-                        </div>
-                    </div>
-                    <div class="card">
-                        <div class="card-title">Tilt (Y)</div>
-                        <div class="coord-display" id="coord-cy">0.000</div>
-                        <div class="servo-gauge">
-                            <div class="servo-fill" id="gauge-cy" style="width: 50%;"></div>
-                            <div class="servo-needle"></div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="section">
-                <div class="section-title">🎯 All Detections</div>
-                <ul class="detection-list" id="detection-list">
-                    <li style="padding: 1rem; text-align: center; color: #64748b;">No detections</li>
-                </ul>
-            </div>
-
-            <div class="section">
-                <div class="section-title">🔧 System Status</div>
-                <div class="grid-3">
-                    <div class="card">
-                        <div class="card-title">FPS</div>
-                        <div class="card-value" id="sys-fps">0</div>
-                    </div>
-                    <div class="card">
-                        <div class="card-title">Server</div>
-                        <div class="card-value" id="sys-server">Offline</div>
-                    </div>
-                    <div class="card">
-                        <div class="card-title">ESP32</div>
-                        <div class="card-value" id="sys-esp32">--</div>
-                    </div>
-                </div>
+                <div class="section-title">All Detections</div>
+                <ul id="detection-list" style="list-style: none;"></ul>
             </div>
         </div>
     </div>
 
     <script>
-        const API_BASE = 'http://localhost:8000';
-        let ws = null;
-        let reconnectAttempts = 0;
-        let maxReconnectAttempts = 10;
-        let currentTrackId = null;
-
-        // DOM elements
         const els = {
-            statusDot: document.getElementById('status-dot'),
-            statusText: document.getElementById('status-text'),
             fpsBadge: document.getElementById('fps-badge'),
             targetStatus: document.getElementById('target-status'),
             targetId: document.getElementById('target-id'),
-            coordCx: document.getElementById('coord-cx'),
-            coordCy: document.getElementById('coord-cy'),
-            gaugeCx: document.getElementById('gauge-cx'),
-            gaugeCy: document.getElementById('gauge-cy'),
             detectionList: document.getElementById('detection-list'),
-            sysFps: document.getElementById('sys-fps'),
-            sysServer: document.getElementById('sys-server'),
-            sysEsp32: document.getElementById('sys-esp32'),
             btnLock: document.getElementById('btn-lock'),
             btnUnlock: document.getElementById('btn-unlock'),
             cameraFeed: document.getElementById('camera-feed'),
             videoEmpty: document.getElementById('video-empty'),
         };
+        let currentLockedId = null;
+        let primaryId = null;
 
-        function updateStatus(connected, tracking = false) {
-            const dot = els.statusDot;
-            const text = els.statusText;
-            dot.className = 'status-dot';
-            if (connected) {
-                dot.classList.add(tracking ? 'tracking' : 'connected');
-                text.textContent = tracking ? 'Tracking' : 'Connected';
-            } else {
-                dot.classList.add();
-                text.textContent = 'Disconnected';
-            }
-        }
+        function updateState(state) {
+            els.fpsBadge.textContent = `FPS: ${state.fps}`;
+            
+            const isLocked = state.locked_track_id !== null;
+            primaryId = state.primary_target ? state.primary_target.track_id : null;
+            
+            els.targetStatus.textContent = state.primary_target ? 'Tracking' : (isLocked ? 'Target lost' : 'No Target');
+            els.targetId.textContent = isLocked ? `Locked: #${state.locked_track_id}` : (primaryId ? `Auto: #${primaryId}` : 'No Target');
+            
+            els.btnLock.disabled = isLocked || !primaryId;
+            els.btnUnlock.disabled = !isLocked;
 
-        function updateGauge(element, normalizedValue) {
-            // normalizedValue is 0.0 - 1.0, convert to gauge percentage
-            const percent = Math.round(normalizedValue * 100);
-            element.style.width = percent + '%';
-        }
-
-        function renderDetections(detections) {
-            const list = els.detectionList;
-            list.innerHTML = '';
-
-            if (!detections || detections.length === 0) {
-                list.innerHTML = '<li style="padding: 1rem; text-align: center; color: #64748b;">No detections</li>';
-                return;
-            }
-
-            detections.forEach(det => {
-                const item = document.createElement('li');
-                item.className = 'detection-item' + (det.track_id === currentTrackId ? ' selected' : '');
-                item.onclick = () => lockTargetById(det.track_id);
-                const confPct = Math.round(det.confidence * 100);
-                item.innerHTML = `
-                    <div class="det-info">
-                        <div class="det-label">${det.label.toUpperCase()} <span style="font-size:0.75rem;color:#94a3b8;">(${det.kind})</span></div>
-                        <div class="det-meta">ID: #${det.track_id} | Conf: ${confPct}% | X: ${det.cx.toFixed(3)} | Y: ${det.cy.toFixed(3)}</div>
-                    </div>
-                    <div class="det-actions">
-                        <button class="btn btn-small btn-primary" onclick="event.stopPropagation(); lockTargetById(${det.track_id})">Lock</button>
-                    </div>
-                `;
-                list.appendChild(item);
+            // Render list
+            els.detectionList.innerHTML = '';
+            (state.detections || []).forEach(det => {
+                const li = document.createElement('li');
+                li.className = 'detection-item' + (det.track_id === state.locked_track_id ? ' selected' : '');
+                li.onclick = () => lockTargetById(det.track_id);
+                li.innerHTML = `<div>${det.label} #${det.track_id}</div><button class="btn btn-primary" onclick="event.stopPropagation(); lockTargetById(${det.track_id})">Lock</button>`;
+                els.detectionList.appendChild(li);
             });
         }
 
-        function updateState(state) {
-            if (!state) return;
-
-            // FPS
-            const fps = Math.round(state.fps || 0);
-            els.fpsBadge.textContent = `FPS: ${fps}`;
-            els.sysFps.textContent = fps;
-
-            // Primary target
-            const primary = state.primary_target;
-            if (primary) {
-                els.targetStatus.textContent = 'Tracking';
-                els.targetStatus.className = 'card-value';
-                els.targetId.textContent = '#' + primary.track_id;
-                els.coordCx.textContent = primary.cx.toFixed(3);
-                els.coordCy.textContent = primary.cy.toFixed(3);
-                updateGauge(els.gaugeCx, primary.cx);
-                updateGauge(els.gaugeCy, primary.cy);
-                currentTrackId = primary.track_id;
-                updateStatus(true, true);
-
-                // Lock button state
-                els.btnLock.disabled = true;
-                els.btnUnlock.disabled = false;
-            } else {
-                els.targetStatus.textContent = 'No Target';
-                els.targetId.textContent = '--';
-                els.coordCx.textContent = '0.000';
-                els.coordCy.textContent = '0.000';
-                updateGauge(els.gaugeCx, 0.5);
-                updateGauge(els.gaugeCy, 0.5);
-                currentTrackId = null;
-                updateStatus(true, false);
-
-                els.btnLock.disabled = false;
-                els.btnUnlock.disabled = true;
+        async function pollState() {
+            try {
+                const r = await fetch('/state');
+                if (!r.ok) throw new Error();
+                updateState(await r.json());
+                els.targetStatus.style.color = '#22c55e';
+            } catch {
+                els.targetStatus.textContent = 'Status: Offline';
+                els.targetStatus.style.color = '#ef4444';
             }
-
-            // All detections
-            renderDetections(state.detections || []);
-
-            // System status
-            els.sysServer.textContent = 'Online';
         }
 
-        function pollState() {
-            fetch(`${API_BASE}/state`)
-                .then(r => r.json())
-                .then(updateState)
-                .catch(() => {
-                    updateStatus(false);
-                    els.sysServer.textContent = 'Offline';
-                });
+        async function lockTargetById(id) {
+            await fetch(`/target/${id}`, { method: 'POST' });
         }
 
-        function lockTargetById(trackId) {
-            fetch(`${API_BASE}/target/${trackId}`, { method: 'POST' })
-                .then(r => r.json())
-                .then(data => {
-                    if (data.locked) {
-                        currentTrackId = trackId;
-                        els.btnLock.disabled = true;
-                        els.btnUnlock.disabled = false;
-                    }
-                })
-                .catch(console.error);
+        async function unlockTarget() {
+            await fetch('/target', { method: 'DELETE' });
         }
 
         function toggleLock() {
-            // If we have a target id from UI context, lock it
-            // This is called from button; we need a trackId
-            // For now, lock the first detection if available
-            const firstItem = els.detectionList.querySelector('.detection-item:not(:first-child)');
-            if (firstItem) {
-                const idMatch = firstItem.querySelector('.det-meta').textContent.match(/#(\d+)/);
-                if (idMatch) lockTargetById(parseInt(idMatch[1]));
-            }
+            if (primaryId !== null) lockTargetById(primaryId);
         }
 
-        function unlockTarget() {
-            fetch(`${API_BASE}/target`, { method: 'DELETE' })
-                .then(r => r.json())
-                .then(() => {
-                    currentTrackId = null;
-                    els.btnLock.disabled = false;
-                    els.btnUnlock.disabled = true;
-                })
-                .catch(console.error);
-        }
-
-        // Initialize
-        function init() {
-            updateStatus(false);
-            setInterval(pollState, 500);
-            pollState();
-        }
-
-        document.addEventListener('DOMContentLoaded', init);
+        setInterval(pollState, 500);
+        pollState();
     </script>
 </body>
 </html>

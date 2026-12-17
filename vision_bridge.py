@@ -21,17 +21,24 @@ import os
 from threading import Thread, Lock
 from dataclasses import dataclass, asdict
 from typing import Optional, List, Dict, Any
-from flask import Flask, jsonify, Response, send_from_directory
+from flask import Flask, jsonify, Response, send_from_directory, request
 import cv2
 import numpy as np
+import torch
 from ultralytics import YOLO
 
-# Optional WebSocket support
-try:
-    from flask_socketio import SocketIO
-    SOCKETIO_AVAILABLE = True
-except ImportError:
-    SOCKETIO_AVAILABLE = False
+STALE_AFTER_S = 2.0
+
+
+def resolve_device(device: str) -> str:
+    """Resolve compute device: auto selects best available (cuda > mps > cpu)."""
+    if device != "auto":
+        return device
+    if torch.cuda.is_available():
+        return "cuda"
+    if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
 
 
 @dataclass
@@ -78,7 +85,7 @@ class VisionBridge:
         self.model_pose_path = model_pose
         self.conf_threshold = conf_threshold
         self.iou_threshold = iou_threshold
-        self.device = device if device != "auto" else "cpu"
+        self.device = resolve_device(device)
         self.host = host
         self.port = port
 
@@ -94,6 +101,7 @@ class VisionBridge:
         # Shared state
         self._state_lock = Lock()
         self._current_state: Optional[FrameState] = None
+        self._latest_jpeg: Optional[bytes] = None
         self._running = False
         self._target_track_id: Optional[int] = None  # Manual lock-on
 
@@ -102,17 +110,10 @@ class VisionBridge:
         self._fps_start = time.time()
         self._current_fps = 0.0
 
-        # WebSocket (optional)
-        self.socketio = None
-
-        # Flask app with dashboard folder
+        # Flask app
         dashboard_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dashboard')
-        self.app = Flask(__name__, static_folder=dashboard_dir)
+        self.app = Flask(__name__, static_folder=dashboard_dir, static_url_path='/dashboard_static')
         self._setup_routes()
-
-        # Initialize SocketIO if available
-        if SOCKETIO_AVAILABLE:
-            self.socketio = SocketIO(self.app, cors_allowed_origins="*")
 
     def _setup_routes(self):
         @self.app.route("/state")
@@ -120,7 +121,31 @@ class VisionBridge:
             with self._state_lock:
                 if self._current_state is None:
                     return jsonify({"error": "No frame processed yet"}), 503
+                if time.time() - self._current_state.timestamp > STALE_AFTER_S:
+                    return jsonify({"error": "Camera signal lost"}), 503
                 return jsonify(self._state_to_dict(self._current_state))
+
+        @self.app.route("/video_feed")
+        def video_feed():
+            # Restrict network video feed access to localhost by default
+            remote_ip = request.remote_addr
+            if remote_ip not in ("127.0.0.1", "::1", "localhost"):
+                return jsonify({"error": "Video feed restricted to localhost"}), 403
+
+            def stream():
+                last = None
+                while self._running:
+                    with self._state_lock:
+                        jpeg = self._latest_jpeg
+                        stale = (self._current_state is None or time.time() - self._current_state.timestamp > STALE_AFTER_S)
+                    if stale:
+                        break
+                    if jpeg is not None and jpeg is not last:
+                        last = jpeg
+                        yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpeg + b"\r\n"
+                    time.sleep(0.03)
+
+            return Response(stream(), mimetype="multipart/x-mixed-replace; boundary=frame")
 
         @self.app.route("/target/<int:track_id>", methods=["POST"])
         def lock_target(track_id):
@@ -145,6 +170,7 @@ class VisionBridge:
                 "version": "1.1.0",
                 "endpoints": {
                     "state": "GET /state",
+                    "video_feed": "GET /video_feed",
                     "lock_target": "POST /target/<track_id>",
                     "unlock_target": "DELETE /target",
                     "health": "GET /health",
@@ -159,36 +185,20 @@ class VisionBridge:
                 'index.html'
             )
 
-        @self.app.route("/dashboard/<path:filename>")
-        def dashboard_static(filename):
-            return send_from_directory(
-                os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dashboard'),
-                filename
-            )
-
     def _state_to_dict(self, state: FrameState) -> Dict[str, Any]:
         return {
             "timestamp": state.timestamp,
             "frame_width": state.frame_width,
             "frame_height": state.frame_height,
             "fps": round(state.fps, 1),
+            "locked_track_id": self._target_track_id,
             "detections": [asdict(d) for d in state.detections],
             "primary_target": asdict(state.primary_target) if state.primary_target else None,
         }
 
-    def _broadcast_state(self):
-        """Broadcast current state to all connected WebSocket clients."""
-        if not SOCKETIO_AVAILABLE or self.socketio is None:
-            return
-        with self._state_lock:
-            if self._current_state:
-                try:
-                    self.socketio.emit('state_update', self._state_to_dict(self._current_state))
-                except Exception:
-                    pass
-
     def load_models(self):
         """Load YOLO models (auto-download on first use)."""
+        print(f"[INFO] Using device: {self.device}")
         print(f"[INFO] Loading detection model: {self.model_det_path}")
         self.model_det = YOLO(self.model_det_path)
         self.model_det.to(self.device)
@@ -289,7 +299,6 @@ class VisionBridge:
             # Map keypoints by track_id (pose runs on full frame)
             keypoints_by_track = {}
             if pose_results.keypoints is not None and pose_results.boxes is not None:
-                pose_boxes = pose_results.boxes.xywhn.cpu().numpy()
                 pose_kpts = pose_results.keypoints.xyn.cpu().numpy()  # normalized [17, 2]
                 pose_conf = pose_results.keypoints.conf.cpu().numpy()  # [17]
                 pose_track_ids = pose_results.boxes.id.cpu().numpy().astype(int) if pose_results.boxes.id is not None else None
@@ -378,11 +387,11 @@ class VisionBridge:
             self._update_fps()
             state = self.process_frame(frame)
 
+            ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
             with self._state_lock:
                 self._current_state = state
-
-            # Broadcast to WebSocket clients
-            self._broadcast_state()
+                if ok:
+                    self._latest_jpeg = buf.tobytes()
 
             # Small sleep to avoid CPU saturation
             time.sleep(0.001)
@@ -399,12 +408,9 @@ class VisionBridge:
         proc_thread = Thread(target=self.run_loop, daemon=True)
         proc_thread.start()
 
-        # Flask thread (blocking)
+        # Flask server (blocking)
         try:
-            if self.socketio:
-                self.socketio.run(self.app, host=self.host, port=self.port, debug=False, use_reloader=False, allow_unsafe_werkzeug=True)
-            else:
-                self.app.run(host=self.host, port=self.port, threaded=True, use_reloader=False)
+            self.app.run(host=self.host, port=self.port, threaded=True, use_reloader=False)
         except KeyboardInterrupt:
             pass
         finally:
@@ -425,7 +431,7 @@ def parse_args():
     parser.add_argument("--model-pose", default="yolo11n-pose.pt", help="YOLO pose model")
     parser.add_argument("--conf", type=float, default=0.5, help="Confidence threshold")
     parser.add_argument("--iou", type=float, default=0.45, help="IoU threshold for NMS")
-    parser.add_argument("--device", default="cpu", help="Device: cpu, cuda, mps")
+    parser.add_argument("--device", default="auto", help="Device: auto, cpu, cuda, mps")
     parser.add_argument("--host", default="0.0.0.0", help="HTTP server host")
     parser.add_argument("--port", type=int, default=8000, help="HTTP server port")
     return parser.parse_args()
@@ -436,7 +442,7 @@ def main():
 
     # Handle numeric source
     source = args.source
-    if source.isdigit():
+    if str(source).isdigit():
         source = int(source)
 
     bridge = VisionBridge(
