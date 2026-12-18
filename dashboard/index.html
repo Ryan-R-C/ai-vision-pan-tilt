@@ -44,8 +44,8 @@
                 </div>
             </div>
             <div class="video-wrapper">
-                <img id="camera-feed" src="/video_feed" alt="Camera feed" onerror="this.style.display='none'; document.getElementById('video-empty').style.display='block';">
-                <div class="video-empty" id="video-empty" style="display: none;">Waiting for stream...</div>
+                <img id="camera-feed" alt="Camera feed" style="display: none;" onerror="this.style.display='none'; document.getElementById('video-empty').style.display='block';">
+                <div class="video-empty" id="video-empty">Waiting for stream...</div>
             </div>
         </div>
 
@@ -100,15 +100,51 @@
             });
         }
 
+        // Same limit as STALE_AFTER_S in vision_bridge.py.
+        const STREAM_TIMEOUT_S = 2.0;
+        let online = false;
+        let lastFrameTs = null;
+
+        // /video_feed closes its stream once frames are older than 2 s, and a
+        // closed MJPEG stream leaves the <img> frozen on its last frame. So the
+        // page opens a fresh stream whenever the feed may have closed: when
+        // /state comes back, or when the frame timestamp jumped by more than
+        // 2 s (a drop that started and ended between two polls, or a
+        // background tab whose timers the browser slowed down).
+        function startVideo() {
+            els.videoEmpty.style.display = 'none';
+            els.cameraFeed.style.display = 'block';
+            els.cameraFeed.src = '/video_feed?t=' + Date.now();
+        }
+
+        function showOffline(message) {
+            online = false;
+            lastFrameTs = null;
+            primaryId = null;
+            els.targetStatus.textContent = message;
+            els.targetStatus.style.color = '#ef4444';
+            els.targetId.textContent = '--';
+            els.fpsBadge.textContent = 'FPS: --';
+            els.detectionList.innerHTML = '';
+            els.btnLock.disabled = true;
+            els.cameraFeed.style.display = 'none';
+            els.videoEmpty.style.display = 'block';
+        }
+
         async function pollState() {
             try {
                 const r = await fetch('/state');
-                if (!r.ok) throw new Error();
-                updateState(await r.json());
+                if (!r.ok) return showOffline('Camera signal lost');
+                const state = await r.json();
+                updateState(state);
                 els.targetStatus.style.color = '#22c55e';
+                const feedClosed = lastFrameTs !== null &&
+                    state.timestamp - lastFrameTs > STREAM_TIMEOUT_S;
+                if (!online || feedClosed) startVideo();
+                online = true;
+                lastFrameTs = state.timestamp;
             } catch {
-                els.targetStatus.textContent = 'Status: Offline';
-                els.targetStatus.style.color = '#ef4444';
+                showOffline('Server offline');
             }
         }
 
