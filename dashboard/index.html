@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Vision Pan/Tilt Dashboard</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #0f172a; color: #f8fafc; min-height: 100vh; }
+        .container { display: grid; grid-template-columns: 1fr; gap: 1rem; padding: 1rem; }
+        @media (min-width: 900px) { .container { grid-template-columns: 3fr 1fr; } }
+        
+        .video-panel { background: #1e293b; border-radius: 0.75rem; padding: 1rem; border: 1px solid #334155; position: relative; }
+        .video-wrapper { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 0.5rem; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+        .video-wrapper img { width: 100%; height: 100%; object-fit: contain; }
+        .video-empty { color: #94a3b8; font-size: 1.1rem; }
+        
+        .header { display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem; }
+        .fps-badge { background: #334155; padding: 0.25rem 0.75rem; border-radius: 0.375rem; font-size: 0.875rem; font-family: monospace; }
+        .controls { display: flex; gap: 0.5rem; }
+        .btn { padding: 0.5rem 1rem; border: none; border-radius: 0.375rem; cursor: pointer; font-weight: 500; }
+        .btn-primary { background: #3b82f6; color: white; }
+        .btn-danger { background: #ef4444; color: white; }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        .data-panel { background: #1e293b; border-radius: 0.75rem; padding: 1rem; border: 1px solid #334155; }
+        .section { margin-bottom: 1.5rem; }
+        .section-title { font-size: 0.75rem; font-weight: 600; text-transform: uppercase; color: #94a3b8; margin-bottom: 0.5rem; }
+        .card { background: #0f172a; border: 1px solid #334155; border-radius: 0.5rem; padding: 1rem; }
+        .card-value { font-size: 1.25rem; font-weight: 700; color: #22d3ee; font-family: monospace; }
+        .detection-item { padding: 0.5rem; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; cursor: pointer; }
+        .detection-item.selected { background: #1e40af; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="video-panel">
+            <div class="header">
+                <h2>📹 Camera Feed</h2>
+                <div class="fps-badge" id="fps-badge">FPS: --</div>
+                <div class="controls">
+                    <button class="btn btn-primary" id="btn-lock" onclick="toggleLock()" disabled>Lock Target</button>
+                    <button class="btn btn-danger" id="btn-unlock" onclick="unlockTarget()" disabled>Unlock</button>
+                </div>
+            </div>
+            <div class="video-wrapper">
+                <img id="camera-feed" alt="Camera feed" style="display: none;" onerror="this.style.display='none'; document.getElementById('video-empty').style.display='block';">
+                <div class="video-empty" id="video-empty">Waiting for stream...</div>
+            </div>
+        </div>
+
+        <div class="data-panel">
+            <div class="section">
+                <div class="section-title" id="target-status">Status: Disconnected</div>
+                <div class="card">
+                    <div class="card-value" id="target-id">No Target</div>
+                </div>
+            </div>
+            <div class="section">
+                <div class="section-title">All Detections</div>
+                <ul id="detection-list" style="list-style: none;"></ul>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const els = {
+            fpsBadge: document.getElementById('fps-badge'),
+            targetStatus: document.getElementById('target-status'),
+            targetId: document.getElementById('target-id'),
+            detectionList: document.getElementById('detection-list'),
+            btnLock: document.getElementById('btn-lock'),
+            btnUnlock: document.getElementById('btn-unlock'),
+            cameraFeed: document.getElementById('camera-feed'),
+            videoEmpty: document.getElementById('video-empty'),
+        };
+        let currentLockedId = null;
+        let primaryId = null;
+
+        function updateState(state) {
+            els.fpsBadge.textContent = `FPS: ${state.fps}`;
+            
+            const isLocked = state.locked_track_id !== null;
+            primaryId = state.primary_target ? state.primary_target.track_id : null;
+            
+            els.targetStatus.textContent = state.primary_target ? 'Tracking' : (isLocked ? 'Target lost' : 'No Target');
+            els.targetId.textContent = isLocked ? `Locked: #${state.locked_track_id}` : (primaryId ? `Auto: #${primaryId}` : 'No Target');
+            
+            els.btnLock.disabled = isLocked || !primaryId;
+            els.btnUnlock.disabled = !isLocked;
+
+            // Render list
+            els.detectionList.innerHTML = '';
+            (state.detections || []).forEach(det => {
+                const li = document.createElement('li');
+                li.className = 'detection-item' + (det.track_id === state.locked_track_id ? ' selected' : '');
+                li.onclick = () => lockTargetById(det.track_id);
+                li.innerHTML = `<div>${det.label} #${det.track_id}</div><button class="btn btn-primary" onclick="event.stopPropagation(); lockTargetById(${det.track_id})">Lock</button>`;
+                els.detectionList.appendChild(li);
+            });
+        }
+
+        // Same limit as STALE_AFTER_S in vision_bridge.py.
+        const STREAM_TIMEOUT_S = 2.0;
+        let online = false;
+        let lastFrameTs = null;
+
+        // /video_feed closes its stream once frames are older than 2 s, and a
+        // closed MJPEG stream leaves the <img> frozen on its last frame. So the
+        // page opens a fresh stream whenever the feed may have closed: when
+        // /state comes back, or when the frame timestamp jumped by more than
+        // 2 s (a drop that started and ended between two polls, or a
+        // background tab whose timers the browser slowed down).
+        function startVideo() {
+            els.videoEmpty.style.display = 'none';
+            els.cameraFeed.style.display = 'block';
+            els.cameraFeed.src = '/video_feed?t=' + Date.now();
+        }
+
+        function showOffline(message) {
+            online = false;
+            lastFrameTs = null;
+            primaryId = null;
+            els.targetStatus.textContent = message;
+            els.targetStatus.style.color = '#ef4444';
+            els.targetId.textContent = '--';
+            els.fpsBadge.textContent = 'FPS: --';
+            els.detectionList.innerHTML = '';
+            els.btnLock.disabled = true;
+            els.cameraFeed.style.display = 'none';
+            els.videoEmpty.style.display = 'block';
+        }
+
+        async function pollState() {
+            try {
+                const r = await fetch('/state');
+                if (!r.ok) return showOffline('Camera signal lost');
+                const state = await r.json();
+                updateState(state);
+                els.targetStatus.style.color = '#22c55e';
+                const feedClosed = lastFrameTs !== null &&
+                    state.timestamp - lastFrameTs > STREAM_TIMEOUT_S;
+                if (!online || feedClosed) startVideo();
+                online = true;
+                lastFrameTs = state.timestamp;
+            } catch {
+                showOffline('Server offline');
+            }
+        }
+
+        async function lockTargetById(id) {
+            await fetch(`/target/${id}`, { method: 'POST' });
+        }
+
+        async function unlockTarget() {
+            await fetch('/target', { method: 'DELETE' });
+        }
+
+        function toggleLock() {
+            if (primaryId !== null) lockTargetById(primaryId);
+        }
+
+        setInterval(pollState, 500);
+        pollState();
+    </script>
+</body>
+</html>
