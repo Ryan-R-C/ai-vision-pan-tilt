@@ -126,9 +126,12 @@ curl http://localhost:8000/health
 ```json
 {
   "status": "ok",
-  "running": true
+  "running": true,
+  "camera": "ok"
 }
 ```
+
+`camera` is `"lost"` while the bridge is reconnecting to a webcam or stream that stopped sending frames.
 
 ---
 
@@ -181,5 +184,6 @@ if (target["present"].as<bool>()) {
 |------|---------|------|
 | 200 | OK | Request successful |
 | 503 | Service Unavailable | No frame processed yet (startup) |
+| 503 | Service Unavailable | `{"error": "Camera signal lost"}`: camera disconnected or no new frame for 2 s; the bridge keeps trying to reconnect |
 | 404 | Not Found | Invalid endpoint |
 | 500 | Internal Error | JSON parsing failure |
