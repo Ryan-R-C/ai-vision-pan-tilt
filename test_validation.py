@@ -84,7 +84,8 @@ def test_formulas_in_sketch_match_this_mirror():
     assert "pan = clamp(pan, PAN_MIN, PAN_MAX);" in SKETCH
     assert "tilt = clamp(tilt, TILT_MIN, TILT_MAX);" in SKETCH
     assert "if (panDiff > DEADZONE)" in SKETCH
-    assert "currentPan = lerp(currentPan, targetPan, SMOOTHING_FACTOR);" in SKETCH
+    # The firmware's interpolation helper may be named lerp or lerpFloat.
+    assert re.search(r"currentPan = lerp\w*\(currentPan, targetPan, SMOOTHING_FACTOR\);", SKETCH)
 
 
 @pytest.mark.parametrize(
