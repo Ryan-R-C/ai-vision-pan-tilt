@@ -1,0 +1,39 @@
+name: Firmware Build
+# Compiles sketch.ino for the ESP32 board used in diagram.json, so a change
+# that breaks the firmware is caught before it reaches Wokwi or hardware.
+on:
+  push:
+    paths: ['sketch.ino', 'libraries.txt', '.github/workflows/firmware.yml']
+  pull_request:
+    paths: ['sketch.ino', 'libraries.txt', '.github/workflows/firmware.yml']
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    env:
+      ESP32_INDEX: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+    steps:
+      - uses: actions/checkout@v5
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Cache Arduino cores and libraries
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.arduino15
+            ~/Arduino/libraries
+          key: arduino-esp32-${{ hashFiles('libraries.txt', '.github/workflows/firmware.yml') }}
+      - name: Install ESP32 core
+        run: |
+          arduino-cli core update-index --additional-urls "$ESP32_INDEX"
+          arduino-cli core install esp32:esp32 --additional-urls "$ESP32_INDEX"
+      - name: Install libraries from libraries.txt
+        run: |
+          # libraries.txt lists "Name@^version" (Wokwi format); install the latest
+          # release of each by name, as the Wokwi library manager does.
+          grep -v '^\s*#' libraries.txt | sed 's/@.*//' | sed '/^\s*$/d' |
+            while read -r lib; do arduino-cli lib install "$lib"; done
+      - name: Compile sketch.ino
+        run: |
+          # arduino-cli needs the sketch in a folder with the same name.
+          mkdir -p build/sketch
+          cp sketch.ino build/sketch/
+          arduino-cli compile --fqbn esp32:esp32:esp32 --warnings default build/sketch
