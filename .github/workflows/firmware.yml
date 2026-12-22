@@ -27,8 +27,8 @@ jobs:
           arduino-cli core install esp32:esp32 --additional-urls "$ESP32_INDEX"
       - name: Install libraries from libraries.txt
         run: |
-          # libraries.txt lists "Name@^version" (Wokwi format); install the latest
-          # release of each by name, as the Wokwi library manager does.
+          # libraries.txt lists "Name@^version" (Wokwi format); install the
+          # latest release of each by name.
           grep -v '^\s*#' libraries.txt | sed 's/@.*//' | sed '/^\s*$/d' |
             while read -r lib; do arduino-cli lib install "$lib"; done
       - name: Compile sketch.ino
