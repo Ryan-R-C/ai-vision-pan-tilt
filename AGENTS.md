@@ -1,0 +1,65 @@
+# AGENTS.md
+
+Rules and context for any coding agent (and human contributor) working in this repository. `CLAUDE.md` imports this file; keep the two in step.
+
+## What this is
+
+AI Vision Pan/Tilt: a Python "vision bridge" runs YOLO11 detection + pose estimation + ByteTrack on a local video source and serves normalized target coordinates over HTTP/JSON (Flask, port 8000), plus a web dashboard. ESP32 firmware (simulated in Wokwi) polls that JSON and drives a pan/tilt pair of servos, an SSD1306 OLED and three status LEDs. See `README.md` and `docs/architecture.md`.
+
+## Layout
+
+- `vision_bridge.py` - the whole Python side: `VisionBridge` (capture, YOLO, target selection, Flask routes) and the CLI (`parse_args`, `main`).
+- `dashboard/index.html` - single static page with inline `<script>`, served at `/dashboard`; polls `/state`, shows `/video_feed`, locks/unlocks targets.
+- `sketch.ino` - ESP32 firmware (Arduino C++). `diagram.json` - Wokwi circuit. `libraries.txt` - Arduino libraries for Wokwi.
+- `test_vision_bridge.py` - Flask API tests (no models loaded; uses dummy model paths).
+- `test_dashboard_signal_loss.py` - runs the dashboard's inline script in Node against a scripted `/state`; skipped when `node` is missing.
+- `test_validation.py` - quick logic checks (coordinate conversion, JSON shape, smoothing, servo limits); also runnable as a script.
+- `docs/` - `architecture.md`, `api.md`, `calibration.md`, `pid-control.md`, `study-guide.py`.
+- `PYTHON_SETUP.md`, `STUDY_NOTES.md` - setup and study notes.
+- `.github/workflows/tests.yml` - CI.
+
+## Commands (verified)
+
+```bash
+# Setup (Python 3.10+; CI uses 3.10, .python-version pins 3.12)
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt          # ultralytics pulls in PyTorch (large)
+
+# Tests, exactly as CI runs them
+pip install -r requirements.txt pytest
+pytest
+
+# Quick checks without pytest
+python test_validation.py                 # prints "All tests passed! ✓"
+
+# Run the bridge and dashboard (needs a camera, video file or RTSP URL)
+python vision_bridge.py --source 0        # or --source video.mp4 / rtsp://...
+python vision_bridge.py --help            # all options (--model-det, --model-pose, --conf, --iou, --device, --host, --port)
+# then open http://localhost:8000/dashboard ; JSON at http://localhost:8000/state
+
+# Study guide
+python docs/study-guide.py
+```
+
+The first real run downloads `yolo11n.pt` / `yolo11n-pose.pt` (git-ignored via `*.pt`). The tests do not need the weights, a camera or network.
+
+ESP32 simulation (manual, in the browser): open a new Wokwi ESP32 project (https://wokwi.com/projects/new/esp32), copy in `sketch.ino`, `diagram.json` and `libraries.txt`, keep `#define DEMO_MODE 1` and press Play (figure-8 demo). `#define DEMO_MODE 0` makes the ESP32 poll `http://host.wokwi.internal:8000/state`, which needs the Wokwi Private IoT Gateway (paid). There is no automated firmware build or test.
+
+## Things to keep consistent
+
+- The `/state` JSON shape (`docs/api.md`) is consumed by both `dashboard/index.html` and `sketch.ino`; a change to one side needs the others (and the docs and tests) updated.
+- `/state` returns `503` before the first frame and when no frame arrived for `STALE_AFTER_S` (2 s); the dashboard relies on this to show signal loss.
+- `/video_feed` is restricted to localhost.
+- The coordinate-to-angle formula (110° pan FOV, 80° tilt FOV, inverted Y) is duplicated in `sketch.ino`, `test_validation.py` and the docs.
+- Ultralytics and the YOLO weights are AGPL-3.0; the repo's own code is MIT (`LICENSE`). Mention any new third-party dependency and its license in the README's License section.
+
+## Conventions
+
+- Everything committed is in English: docs, comments, commit messages, PR text. Existing Portuguese comments in `sketch.ino` and `libraries.txt` predate this rule. Never rename code identifiers just to translate them.
+- Commit messages follow Conventional Commits (`feat:`, `fix(dashboard):`, `docs:` ...), as in `git log`.
+
+## Workflow
+
+- One branch per task, one pull request per branch, targeting `main` (the working branch; the GitHub default branch `master` holds only the initial commit).
+- Never push directly to `main`, and never merge: the owner merges.
+- Definition of done: CI (`Python Tests`) is green on the pull request.

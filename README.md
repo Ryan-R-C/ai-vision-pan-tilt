@@ -1,37 +1,50 @@
 # AI Vision Pan/Tilt
 
-A computer vision project that tracks people/objects using YOLO + Pose Estimation + ByteTrack on a local computer, then sends normalized coordinates via HTTP/JSON to an ESP32 controlling a pan/tilt servo mechanism (simulated on Wokwi).
+A computer vision project that tracks people and objects with YOLO + pose estimation + ByteTrack on a local computer, then serves normalized coordinates over HTTP/JSON to an ESP32 that drives a pan/tilt servo mechanism (simulated in [Wokwi](https://wokwi.com)).
+
+**Status:** working prototype for study. The Python vision bridge, its web dashboard and the ESP32 firmware (with a standalone demo mode) are in place; see the [roadmap](#roadmap) for what is still open.
 
 ## Architecture
 
 ```
-┌─────────────────────────────────────┐     HTTP/JSON      ┌─────────────────────┐
-│        COMPUTER (Local AI)          │ ◄─────────────────► │    WOKWI (ESP32)    │
-├─────────────────────────────────────┤   port 8000        ├─────────────────────┤
-│  Python + OpenCV + Ultralytics YOLO │                    │  Arduino C++        │
-│  • YOLO11n - Detection + Tracking   │  /state endpoint   │  • 2x Servo (Pan/Tilt)│
-│  • YOLO11n-pose - 17 Keypoints      │  {cx, cy, track_id,│  • SSD1306 OLED     │
-│  • ByteTrack - Persistent IDs       │   confidence, ...} │  • 3x Status LEDs   │
-│  • Flask HTTP Server                │                    │  • Smoothing + Limits│
-└─────────────────────────────────────┘                    └─────────────────────┘
+┌─────────────────────────────────────┐     HTTP/JSON      ┌───────────────────────┐
+│        COMPUTER (local AI)          │ ◄────────────────► │     WOKWI (ESP32)     │
+├─────────────────────────────────────┤   port 8000        ├───────────────────────┤
+│  Python + OpenCV + Ultralytics YOLO │                    │  Arduino C++          │
+│  • YOLO11n - detection + tracking   │  GET /state        │  • 2x servo (pan/tilt)│
+│  • YOLO11n-pose - 17 keypoints      │  {cx, cy, track_id,│  • SSD1306 OLED       │
+│  • ByteTrack - persistent IDs       │   confidence, ...} │  • 3x status LEDs     │
+│  • Flask HTTP server + dashboard    │                    │  • smoothing + limits │
+└─────────────────────────────────────┘                    └───────────────────────┘
 ```
 
-## Quick Start
+## Stack
+
+- **Vision bridge** (`vision_bridge.py`): Python 3.10+ (CI uses 3.10, `.python-version` pins 3.12), OpenCV, Ultralytics YOLO11 (PyTorch), Flask.
+- **Dashboard** (`dashboard/index.html`): a single static HTML page with inline JavaScript, served by the bridge. It polls `/state` and shows the MJPEG `/video_feed`.
+- **Firmware** (`sketch.ino`): Arduino C++ for the ESP32 with ESP32Servo, Adafruit SSD1306/GFX and ArduinoJson; circuit in `diagram.json`, libraries in `libraries.txt`.
+
+## Quick start
 
 ### Prerequisites
-- Python 3.10+
-- Arduino IDE or VS Code + PlatformIO
-- Wokwi account (for ESP32 simulation)
 
-### 1. Python Environment
+- Python 3.10+
+- A Wokwi account (for the ESP32 simulation), or Arduino IDE / VS Code + PlatformIO for real hardware
+- Node.js (optional, only for the dashboard tests; they are skipped without it)
+
+### 1. Python environment
+
 ```bash
 cd ai-vision-pan-tilt
 python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-### 2. Run Vision Bridge (Computer Side)
+See [PYTHON_SETUP.md](PYTHON_SETUP.md) for more detail.
+
+### 2. Run the vision bridge (computer side)
+
 ```bash
 # Webcam (default camera)
 python vision_bridge.py --source 0
@@ -43,51 +56,91 @@ python vision_bridge.py --source video.mp4
 python vision_bridge.py --source rtsp://user:pass@ip:554/stream
 ```
 
-The server starts at `http://localhost:8000` with endpoints:
-- `GET /state` - Current tracking state (JSON)
-- `POST /target/<track_id>` - Lock onto specific target
-- `DELETE /target` - Release lock
-- `GET /health` - Health check
+On first run Ultralytics downloads the `yolo11n.pt` and `yolo11n-pose.pt` weights (they are git-ignored).
 
-### 3. ESP32 Simulation (Wokwi)
-1. Open [Wokwi ESP32](https://wokwi.com/projects/new/esp32)
-2. Copy `sketch.ino`, `diagram.json`, `libraries.txt` into the project
-3. Keep `DEMO_MODE = 1` for standalone simulation
-4. Press **Play** - servos move in a figure-8 pattern
+The server listens on `http://localhost:8000`:
 
-### 4. Integration (Real Tracking → Virtual ESP32)
-**Requires Wokwi Private IoT Gateway (paid plan)**
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/` | GET | Service name, version and endpoint list |
+| `/state` | GET | Current tracking state (JSON). Returns `503` before the first frame and when the camera signal has been lost (no new frame for 2 s) |
+| `/video_feed` | GET | MJPEG stream of the annotated frames (localhost only, otherwise `403`) |
+| `/target/<track_id>` | POST | Lock onto a specific track ID |
+| `/target` | DELETE | Release the lock (back to automatic selection) |
+| `/health` | GET | Health check |
+| `/dashboard` | GET | Web dashboard |
+
+Full reference: [docs/api.md](docs/api.md).
+
+### 3. Open the dashboard
+
+With the bridge running, open <http://localhost:8000/dashboard>. It shows the live video, the detections and the primary target, and lets you lock or release a target. When the camera signal drops it clears the stale view and reopens the video stream once frames come back.
+
+### 4. ESP32 simulation (Wokwi)
+
+1. Open a new [Wokwi ESP32 project](https://wokwi.com/projects/new/esp32).
+2. Copy `sketch.ino`, `diagram.json` and `libraries.txt` into the project.
+3. Keep `#define DEMO_MODE 1` for a standalone simulation.
+4. Press **Play**: the servos follow a synthetic target moving in a figure-8.
+
+### 5. Integration (real tracking → virtual ESP32)
+
+**Requires the Wokwi Private IoT Gateway (paid plan).**
 
 Change in `sketch.ino`:
+
 ```cpp
 #define DEMO_MODE 0
 ```
 
-The ESP32 will fetch from `http://host.wokwi.internal:8000/state`
+The ESP32 joins the `Wokwi-GUEST` Wi-Fi and polls `http://host.wokwi.internal:8000/state`.
 
-## Project Structure
+## Running the tests
+
+CI (`.github/workflows/tests.yml`) runs on every push and pull request with Python 3.10:
+
+```bash
+pip install -r requirements.txt pytest
+pytest
+```
+
+`test_dashboard_signal_loss.py` runs the dashboard's script in Node and is skipped when `node` is not installed. The validation checks also run without pytest:
+
+```bash
+python test_validation.py   # Expected: All tests passed! ✓
+```
+
+## Project layout
 
 ```
 ai-vision-pan-tilt/
-├── vision_bridge.py      # Main Python server (YOLO + Flask)
-├── sketch.ino            # ESP32 firmware
-├── diagram.json          # Wokwi circuit definition
-├── libraries.txt         # Arduino dependencies
-├── requirements.txt      # Python dependencies
-├── README.md             # This file
+├── vision_bridge.py               # Python server (YOLO + ByteTrack + Flask)
+├── dashboard/index.html           # Web dashboard served at /dashboard
+├── sketch.ino                     # ESP32 firmware
+├── diagram.json                   # Wokwi circuit
+├── libraries.txt                  # Arduino libraries (Wokwi)
+├── requirements.txt               # Python dependencies
+├── test_vision_bridge.py          # Flask API tests (pytest)
+├── test_dashboard_signal_loss.py  # Dashboard signal-loss tests (pytest + Node)
+├── test_validation.py             # Quick logic checks (coordinates, JSON, smoothing, limits)
+├── PYTHON_SETUP.md                # Python environment notes
+├── STUDY_NOTES.md                 # Study notes and getting started
+├── .github/workflows/tests.yml    # CI
 └── docs/
-    ├── architecture.md   # Detailed architecture
-    ├── api.md            # HTTP API reference
-    ├── calibration.md    # Servo/camera calibration guide
-    └── pid-control.md    # PID controller implementation
+    ├── architecture.md            # Detailed architecture
+    ├── api.md                     # HTTP API reference
+    ├── calibration.md             # Servo/camera calibration guide
+    ├── pid-control.md             # PID controller implementation
+    └── study-guide.py             # Modular study guide (python docs/study-guide.py)
 ```
 
 ## Configuration
 
-### Vision Bridge (Python)
+### Vision bridge (Python)
+
 | Argument | Default | Description |
 |----------|---------|-------------|
-| `--source` | `0` | Video source (webcam index, file, RTSP) |
+| `--source` | `0` | Video source (webcam index, file, RTSP URL) |
 | `--model-det` | `yolo11n.pt` | Detection model |
 | `--model-pose` | `yolo11n-pose.pt` | Pose estimation model |
 | `--conf` | `0.5` | Confidence threshold |
@@ -96,8 +149,10 @@ ai-vision-pan-tilt/
 | `--host` | `0.0.0.0` | HTTP server host |
 | `--port` | `8000` | HTTP server port |
 
-### ESP32 Firmware
+### ESP32 firmware
+
 Key defines in `sketch.ino`:
+
 ```cpp
 #define DEMO_MODE 1           // 1 = synthetic target, 0 = HTTP
 #define PAN_MIN 20            // Servo limits (degrees)
@@ -109,26 +164,30 @@ Key defines in `sketch.ino`:
 #define POLL_INTERVAL 100     // HTTP poll interval (ms)
 ```
 
-## Coordinate System
+Pins: pan servo GPIO 18, tilt servo GPIO 19, OLED SDA/SCL GPIO 21/22.
+
+## Coordinate system
 
 The Python side outputs **normalized coordinates** (0.0–1.0):
+
 - `cx`: 0.0 = left edge, 1.0 = right edge
 - `cy`: 0.0 = top edge, 1.0 = bottom edge
 - Center = (0.5, 0.5)
 
-ESP32 converts to servo angles:
+The ESP32 converts them to servo angles:
+
 ```cpp
 pan  = 90 + (cx - 0.5) * 110;  // 110° horizontal FOV
 tilt = 90 + (0.5 - cy) * 80;   // 80° vertical FOV (inverted Y)
 ```
 
-## Target Selection Logic
+## Target selection
 
-1. **Manual lock** (`POST /target/<id>`) - highest priority
-2. **Largest person** by confidence
-3. **Highest confidence** detection overall
+1. **Manual lock** (`POST /target/<id>`) has the highest priority. If the locked track disappears, the lock is kept, `primary_target` is `null` and `locked_track_id` stays set until the lock is released.
+2. Otherwise, the **highest-confidence person**.
+3. Otherwise, the **highest-confidence detection** of any class.
 
-## LED Indicators (ESP32)
+## LED indicators (ESP32)
 
 | LED | Color | Meaning |
 |-----|-------|---------|
@@ -136,18 +195,43 @@ tilt = 90 + (0.5 - cy) * 80;   // 80° vertical FOV (inverted Y)
 | GPIO 26 | Yellow | Weak tracking (target present, low confidence) |
 | GPIO 27 | Red | No target / error |
 
-## Next Steps / Roadmap
+## Roadmap
 
+- [x] Real-time visualization dashboard
+- [x] Manual target lock via the web dashboard
 - [ ] Multi-target selection UI
-- [ ] Manual target lock via web dashboard
-- [ ] Keypoint-based tracking (follow specific body part)
-- [ ] PID controller for smoother physical movement
-- [ ] Real-time visualization dashboard
+- [ ] Keypoint-based tracking (follow a specific body part)
+- [ ] PID controller for smoother physical movement (see [docs/pid-control.md](docs/pid-control.md))
 - [ ] Target loss/recovery simulation
-- [ ] Calibration routine for physical hardware
+- [ ] Calibration routine for physical hardware (see [docs/calibration.md](docs/calibration.md))
+
+## Documentation
+
+- [docs/architecture.md](docs/architecture.md): components and data flow
+- [docs/api.md](docs/api.md): HTTP API
+- [docs/calibration.md](docs/calibration.md): calibration
+- [docs/pid-control.md](docs/pid-control.md): PID control
+- [STUDY_NOTES.md](STUDY_NOTES.md) and `python docs/study-guide.py`: study path
+- [AGENTS.md](AGENTS.md): notes for coding agents and contributors
 
 ## License
 
-MIT License - see LICENSE file.
+The code in this repository is released under the [MIT License](LICENSE), Copyright (c) 2026 Ryan Costa.
 
-**Note:** YOLO models from Ultralytics are AGPL-3.0. For commercial products, obtain an Ultralytics Enterprise license or use alternative models.
+Third-party software it depends on keeps its own license:
+
+| Component | Used for | License |
+|-----------|----------|---------|
+| [Ultralytics](https://github.com/ultralytics/ultralytics) and the YOLO11 weights (`yolo11n.pt`, `yolo11n-pose.pt`) | Detection, pose, ByteTrack tracking | AGPL-3.0 (or an Ultralytics Enterprise license) |
+| PyTorch | Model runtime (pulled in by Ultralytics) | BSD-3-Clause |
+| OpenCV (`opencv-python`) | Video capture and image processing | Apache-2.0 |
+| Flask | HTTP server | BSD-3-Clause |
+| NumPy | Numerical operations | BSD-3-Clause |
+| Requests | HTTP client | Apache-2.0 |
+| python-dotenv | Environment variables | BSD-3-Clause |
+| pySerial | Serial communication | BSD-3-Clause |
+| ESP32Servo | Servo control (firmware) | LGPL-2.1 |
+| Adafruit SSD1306, Adafruit GFX Library | OLED display (firmware) | BSD |
+| ArduinoJson | JSON parsing (firmware) | MIT |
+
+**Note:** Ultralytics YOLO and its models are AGPL-3.0. Distributing or offering this project as a network service together with them brings AGPL-3.0 obligations; for closed-source or commercial products, obtain an Ultralytics Enterprise license or use alternative models.
