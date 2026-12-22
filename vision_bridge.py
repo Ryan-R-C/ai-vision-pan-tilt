@@ -25,6 +25,13 @@ import numpy as np
 from ultralytics import YOLO
 
 
+# Sem frame novo há mais que isso, /state responde 503 (sinal perdido).
+STALE_AFTER_S = 2.0
+# Espera entre tentativas de reabrir a câmera (dobra a cada falha).
+RECONNECT_INITIAL_DELAY_S = 0.5
+RECONNECT_MAX_DELAY_S = 5.0
+
+
 @dataclass
 class Detection:
     """Detecção única com tracking e pose."""
@@ -79,8 +86,12 @@ class VisionBridge:
         
         # Captura de vídeo
         self.cap: Optional[cv2.VideoCapture] = None
+        self._capture_factory = cv2.VideoCapture
         self.frame_width = 640
         self.frame_height = 480
+        self._camera_ok = False
+        self.reconnect_initial_delay = RECONNECT_INITIAL_DELAY_S
+        self.reconnect_max_delay = RECONNECT_MAX_DELAY_S
         
         # Estado compartilhado
         self._state_lock = Lock()
@@ -103,6 +114,12 @@ class VisionBridge:
             with self._state_lock:
                 if self._current_state is None:
                     return jsonify({"error": "No frame processed yet"}), 503
+                age = time.time() - self._current_state.timestamp
+                if not self._camera_ok or age > STALE_AFTER_S:
+                    return jsonify({
+                        "error": "Camera signal lost",
+                        "last_frame_age_s": round(age, 1),
+                    }), 503
                 return jsonify(self._state_to_dict(self._current_state))
         
         @self.app.route("/target/<int:track_id>", methods=["POST"])
@@ -119,7 +136,11 @@ class VisionBridge:
         
         @self.app.route("/health")
         def health():
-            return jsonify({"status": "ok", "running": self._running})
+            return jsonify({
+                "status": "ok",
+                "running": self._running,
+                "camera": "ok" if self._camera_ok else "lost",
+            })
         
         @self.app.route("/")
         def index():
@@ -160,25 +181,73 @@ class VisionBridge:
         _ = self.model_pose(dummy, verbose=False)
         print("[INFO] Modelos carregados e aquecidos.")
     
-    def open_source(self):
-        """Abre fonte de vídeo (webcam, arquivo, RTSP)."""
+    @property
+    def camera_ok(self) -> bool:
+        return self._camera_ok
+
+    def _is_video_file(self) -> bool:
+        """Arquivo local (reinicia no fim). Webcam e streams (rtsp://, http://) são ao vivo."""
+        return (
+            isinstance(self.source, str)
+            and not self.source.isdigit()
+            and "://" not in self.source
+        )
+
+    def _try_open(self) -> bool:
+        """Abre a fonte de vídeo; devolve False em vez de lançar se não abrir."""
         if isinstance(self.source, str) and self.source.isdigit():
             src = int(self.source)
         else:
             src = self.source
-        
-        self.cap = cv2.VideoCapture(src)
-        if not self.cap.isOpened():
-            raise RuntimeError(f"Não foi possível abrir fonte de vídeo: {self.source}")
-        
+
+        cap = self._capture_factory(src)
+        if not cap.isOpened():
+            cap.release()
+            return False
+
         # Tenta definir resolução
-        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.frame_width)
-        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.frame_height)
-        
-        # Lê resolução real
-        self.frame_width = int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-        self.frame_height = int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.frame_width)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.frame_height)
+
+        # Lê resolução real (mantém a anterior se o driver não informar)
+        self.frame_width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or self.frame_width
+        self.frame_height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or self.frame_height
+        self.cap = cap
+        self._camera_ok = True
         print(f"[INFO] Fonte aberta: {self.frame_width}x{self.frame_height}")
+        return True
+
+    def open_source(self):
+        """Abre fonte de vídeo (webcam, arquivo, RTSP)."""
+        if not self._try_open():
+            raise RuntimeError(f"Não foi possível abrir fonte de vídeo: {self.source}")
+
+    def _sleep_while_running(self, seconds: float):
+        """Espera em passos curtos para que stop() não fique preso no backoff."""
+        deadline = time.time() + seconds
+        while self._running and time.time() < deadline:
+            time.sleep(min(0.05, max(0.0, deadline - time.time())))
+
+    def _reconnect(self):
+        """Sinal perdido numa fonte ao vivo: libera a captura e reabre até voltar."""
+        self._camera_ok = False
+        print("[WARN] Sinal da câmera perdido. Tentando reconectar...")
+        if self.cap is not None:
+            self.cap.release()
+            self.cap = None
+
+        delay = self.reconnect_initial_delay
+        attempt = 0
+        while self._running:
+            self._sleep_while_running(delay)
+            if not self._running:
+                return
+            attempt += 1
+            if self._try_open():
+                print(f"[INFO] Câmera reconectada (tentativa {attempt}).")
+                return
+            print(f"[WARN] Reconexão falhou (tentativa {attempt}); nova tentativa em {delay:.1f}s")
+            delay = min(delay * 2, self.reconnect_max_delay)
     
     def _classify_kind(self, class_id: int, class_name: str) -> str:
         """Classifica tipo de objeto para o firmware."""
@@ -323,14 +392,23 @@ class VisionBridge:
         print(f"[INFO] Iniciando loop de processamento na {self.host}:{self.port}")
         
         while self._running:
+            if self.cap is None:
+                self._reconnect()
+                continue
+
             ret, frame = self.cap.read()
             if not ret:
-                print("[WARN] Fim do stream ou erro de leitura")
-                if isinstance(self.source, str) and not self.source.isdigit():
+                if not self._running:
+                    break
+                if self._is_video_file():
                     # Arquivo de vídeo - reinicia
+                    print("[INFO] Fim do vídeo, reiniciando.")
                     self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
                     continue
-                break
+                # Webcam/stream: não encerra o loop (isso congelava o estado);
+                # reabre a fonte até o sinal voltar.
+                self._reconnect()
+                continue
             
             self._update_fps()
             state = self.process_frame(frame)
