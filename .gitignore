@@ -34,3 +34,6 @@ wokwi-simulation-data/
 
 # Python bytecode
 *.compiled
+
+# YOLO model files (regenerate or download as needed)
+*.pt
