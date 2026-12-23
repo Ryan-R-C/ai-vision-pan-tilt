@@ -28,6 +28,8 @@ import torch
 from ultralytics import YOLO
 
 STALE_AFTER_S = 2.0
+RECONNECT_DELAY_S = 1.0      # first wait before reopening a lost live source
+RECONNECT_MAX_DELAY_S = 10.0  # cap for the doubling wait between attempts
 
 
 POSE_MATCH_MIN_IOU = 0.5
@@ -157,6 +159,7 @@ class VisionBridge:
         self._latest_jpeg: Optional[bytes] = None
         self._running = False
         self._target_track_id: Optional[int] = None  # Manual lock-on
+        self._reconnect_delay = RECONNECT_DELAY_S
 
         # FPS
         self._fps_counter = 0
@@ -428,15 +431,25 @@ class VisionBridge:
         self._running = True
         print(f"[INFO] Starting processing loop at {self.host}:{self.port}")
 
+        rewound = False
         while self._running:
             ret, frame = self.cap.read()
             if not ret:
                 print("[WARN] End of stream or read error")
-                if isinstance(self.source, str) and not self.source.isdigit():
-                    # Video file - restart
+                if self._is_file_source():
+                    if rewound:
+                        print("[ERROR] Video file yields no frames, stopping.")
+                        break
+                    # Video file - restart from the first frame
                     self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                    rewound = True
                     continue
-                break
+                # Webcam or stream - reopen it instead of giving up
+                if not self._reconnect():
+                    break
+                continue
+            rewound = False
+            self._reconnect_delay = RECONNECT_DELAY_S
 
             self._update_fps()
             state = self.process_frame(frame)
@@ -452,6 +465,36 @@ class VisionBridge:
 
         self._running = False
         print("[INFO] Processing loop finished.")
+
+    def _is_file_source(self) -> bool:
+        """True for a video file; False for a webcam index or a stream URL."""
+        source = str(self.source)
+        return not source.isdigit() and "://" not in source
+
+    def _reconnect(self) -> bool:
+        """Reopen a lost webcam or stream, waiting before each attempt.
+
+        The wait doubles after every attempt (up to RECONNECT_MAX_DELAY_S)
+        and is reset once a frame is read, so a camera that opens but yields
+        no frames is not hammered. Returns True once the source is open
+        again, False if the bridge was stopped first. While it retries,
+        GET /state answers 503 as usual.
+        """
+        while self._running:
+            print(f"[WARN] Reopening video source in {self._reconnect_delay:.1f}s")
+            time.sleep(self._reconnect_delay)
+            self._reconnect_delay = min(self._reconnect_delay * 2, RECONNECT_MAX_DELAY_S)
+            if not self._running:
+                break
+            if self.cap is not None:
+                self.cap.release()
+            try:
+                self.open_source()
+                print("[INFO] Video source reopened.")
+                return True
+            except RuntimeError as e:
+                print(f"[WARN] {e}")
+        return False
 
     def start(self):
         """Start bridge: load models, open source, start threads."""
