@@ -1,202 +1,175 @@
 #!/usr/bin/env python3
 """
-Quick Validation Tests for AI Vision Pan/Tilt
-================================================
-Run without camera or network - tests core logic.
+Validation tests for the pan/tilt math in the firmware (sketch.ino)
+===================================================================
+Runs without camera, serial port, network or the YOLO models.
+
+The firmware maps a normalized target (cx, cy) to servo angles, clamps them
+to the servo limits and moves the servos toward them with exponential
+smoothing and a deadzone. These tests read the constants straight from
+sketch.ino, so a change there (limits, field of view, smoothing) is checked
+here too, and compare a Python mirror of the firmware's formulas against
+hand-computed expectations.
 """
 
-def test_coordinate_conversion():
-    """Test coordinate to servo angle conversion."""
-    # Standard conversion from vision_bridge.py
-    def calculate_angles(cx, cy, pan_fov=110, tilt_fov=80):
-        pan = 90 + (cx - 0.5) * pan_fov
-        tilt = 90 + (0.5 - cy) * tilt_fov
-        return pan, tilt
-    
-    # Test cases
-    test_cases = [
-        (0.5, 0.5, 90.0, 90.0, "Center"),
-        (1.0, 0.5, 145.0, 90.0, "Far right"),
-        (0.0, 0.5, 35.0, 90.0, "Far left"),
-        (0.5, 0.0, 90.0, 130.0, "Top center"),
-        (0.5, 1.0, 90.0, 50.0, "Bottom center"),
-    ]
-    
-    print("Testing coordinate conversion:")
-    all_passed = True
-    for cx, cy, exp_pan, exp_tilt, name in test_cases:
-        pan, tilt = calculate_angles(cx, cy)
-        pan_ok = abs(pan - exp_pan) < 0.1
-        tilt_ok = abs(tilt - exp_tilt) < 0.1
-        status = "✓" if (pan_ok and tilt_ok) else "✗"
-        print(f"  {status} {name}: ({cx}, {cy}) -> pan={pan:.1f}, tilt={tilt:.1f}")
-        if not (pan_ok and tilt_ok):
-            all_passed = False
-    
-    return all_passed
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+SKETCH = (Path(__file__).parent / "sketch.ino").read_text(encoding="utf-8")
 
 
-def test_json_response():
-    """Test JSON response structure."""
-    import json
-    
-    print("\nTesting JSON response format:")
-    
-    # Expected response structure
-    response = {
-        "timestamp": 1234567890.123,
-        "frame_width": 640,
-        "frame_height": 480,
-        "fps": 24.5,
-        "detections": [
-            {
-                "present": True,
-                "label": "person",
-                "kind": "person",
-                "confidence": 0.94,
-                "track_id": 1,
-                "cx": 0.73,
-                "cy": 0.42,
-                "keypoints": None,
-                "bbox": [0.68, 0.37, 0.78, 0.47]
-            }
-        ],
-        "primary_target": {
-            "present": True,
-            "label": "person",
-            "kind": "person",
-            "confidence": 0.94,
-            "track_id": 1,
-            "cx": 0.73,
-            "cy": 0.42,
-            "keypoints": None,
-            "bbox": [0.68, 0.37, 0.78, 0.47]
-        }
-    }
-    
-    try:
-        json_str = json.dumps(response)
-        parsed = json.loads(json_str)
-        
-        # Validate required fields
-        required = ["timestamp", "frame_width", "frame_height", "fps", "detections", "primary_target"]
-        for field in required:
-            if field not in parsed:
-                print(f"  ✗ Missing field: {field}")
-                return False
-        
-        # Validate detection structure
-        det = parsed["detections"][0]
-        det_required = ["present", "label", "confidence", "track_id", "cx", "cy"]
-        for field in det_required:
-            if field not in det:
-                print(f"  ✗ Missing detection field: {field}")
-                return False
-        
-        print("  ✓ JSON structure valid")
-        print(f"  ✓ Has {len(parsed['detections'])} detection(s)")
-        print(f"  ✓ primary_target confidence: {parsed['primary_target']['confidence']}")
-        return True
-        
-    except Exception as e:
-        print(f"  ✗ JSON error: {e}")
-        return False
+def sketch_constant(name: str) -> float:
+    """Value of `#define NAME x` or `const float NAME = x;` in sketch.ino."""
+    match = re.search(
+        rf"^\s*(?:#define\s+{name}\s+|const\s+float\s+{name}\s*=\s*)([-\d.]+)",
+        SKETCH,
+        re.M,
+    )
+    assert match, f"{name} not found in sketch.ino"
+    return float(match.group(1))
 
 
-def test_smoothing():
-    """Test exponential smoothing."""
-    print("\nTesting exponential smoothing:")
-    
-    def lerp(a, b, t):
-        return a + (b - a) * t
-    
-    def smooth(current, target, factor):
-        return lerp(current, target, factor)
-    
-    # Test case: target jumps from 50 to 90
-    current = 50.0
-    target = 90.0
-    factor = 0.15
-    
+PAN_MIN = sketch_constant("PAN_MIN")
+PAN_MAX = sketch_constant("PAN_MAX")
+TILT_MIN = sketch_constant("TILT_MIN")
+TILT_MAX = sketch_constant("TILT_MAX")
+PAN_CENTER = sketch_constant("PAN_CENTER")
+TILT_CENTER = sketch_constant("TILT_CENTER")
+PAN_FOV = sketch_constant("PAN_FOV")
+TILT_FOV = sketch_constant("TILT_FOV")
+SMOOTHING_FACTOR = sketch_constant("SMOOTHING_FACTOR")
+DEADZONE = sketch_constant("DEADZONE")
+
+
+# ---- Python mirror of the firmware -----------------------------------------
+
+def clamp(val, minv, maxv):
+    return max(minv, min(maxv, val))
+
+
+def calculate_servo_angles(cx, cy):
+    """Mirror of calculateServoAngles() in sketch.ino."""
+    pan = PAN_CENTER + (cx - 0.5) * PAN_FOV
+    tilt = TILT_CENTER + (0.5 - cy) * TILT_FOV
+    return clamp(pan, PAN_MIN, PAN_MAX), clamp(tilt, TILT_MIN, TILT_MAX)
+
+
+def lerp(a, b, t):
+    return a + (b - a) * t
+
+
+def smooth_step(current, target):
+    """Mirror of one axis of smoothServos() in sketch.ino."""
+    if abs(target - current) > DEADZONE:
+        return lerp(current, target, SMOOTHING_FACTOR)
+    return current
+
+
+# ---- Tests -----------------------------------------------------------------
+
+def test_firmware_constants_are_consistent():
+    assert PAN_MIN < PAN_CENTER < PAN_MAX
+    assert TILT_MIN < TILT_CENTER < TILT_MAX
+    assert 0.0 < SMOOTHING_FACTOR <= 1.0
+    assert DEADZONE >= 0.0
+
+
+def test_formulas_in_sketch_match_this_mirror():
+    # If someone changes the firmware formula, the mirror above must follow.
+    assert "pan = PAN_CENTER + (cx - 0.5) * PAN_FOV;" in SKETCH
+    assert "tilt = TILT_CENTER + (0.5 - cy) * TILT_FOV;" in SKETCH
+    assert "pan = clamp(pan, PAN_MIN, PAN_MAX);" in SKETCH
+    assert "tilt = clamp(tilt, TILT_MIN, TILT_MAX);" in SKETCH
+    assert "if (panDiff > DEADZONE)" in SKETCH
+    # The firmware's interpolation helper may be named lerp or lerpFloat.
+    assert re.search(r"currentPan = lerp\w*\(currentPan, targetPan, SMOOTHING_FACTOR\);", SKETCH)
+
+
+@pytest.mark.parametrize(
+    "cx, cy, exp_pan, exp_tilt",
+    [
+        (0.5, 0.5, PAN_CENTER, TILT_CENTER),                   # center
+        (1.0, 0.5, PAN_CENTER + PAN_FOV / 2, TILT_CENTER),     # far right
+        (0.0, 0.5, PAN_CENTER - PAN_FOV / 2, TILT_CENTER),     # far left
+        (0.5, 0.0, PAN_CENTER, TILT_CENTER + TILT_FOV / 2),    # top center
+        (0.5, 1.0, PAN_CENTER, TILT_CENTER - TILT_FOV / 2),    # bottom center
+    ],
+)
+def test_coordinate_conversion(cx, cy, exp_pan, exp_tilt):
+    pan, tilt = calculate_servo_angles(cx, cy)
+    assert pan == pytest.approx(clamp(exp_pan, PAN_MIN, PAN_MAX))
+    assert tilt == pytest.approx(clamp(exp_tilt, TILT_MIN, TILT_MAX))
+
+
+def test_coordinate_conversion_with_current_firmware_values():
+    # Hand-computed for PAN_FOV=110, TILT_FOV=80, centers at 90.
+    if (PAN_FOV, TILT_FOV, PAN_CENTER, TILT_CENTER) != (110, 80, 90, 90):
+        pytest.skip("firmware calibration changed; update the expected angles")
+    assert calculate_servo_angles(1.0, 0.5) == pytest.approx((145.0, 90.0))
+    assert calculate_servo_angles(0.0, 0.5) == pytest.approx((35.0, 90.0))
+    assert calculate_servo_angles(0.5, 0.0) == pytest.approx((90.0, 130.0))
+    assert calculate_servo_angles(0.5, 1.0) == pytest.approx((90.0, 50.0))
+
+
+@pytest.mark.parametrize(
+    "angle, minv, maxv, expected",
+    [
+        (-10, PAN_MIN, PAN_MAX, PAN_MIN),     # pan below min
+        (180, PAN_MIN, PAN_MAX, PAN_MAX),     # pan above max
+        (90, PAN_MIN, PAN_MAX, 90),           # pan inside range
+        (0, TILT_MIN, TILT_MAX, TILT_MIN),    # tilt below min
+        (180, TILT_MIN, TILT_MAX, TILT_MAX),  # tilt above max
+    ],
+)
+def test_servo_limits(angle, minv, maxv, expected):
+    assert clamp(angle, minv, maxv) == expected
+
+
+@pytest.mark.parametrize("cx", [-1.0, -0.2, 0.0, 0.25, 0.5, 0.75, 1.0, 1.3, 5.0])
+@pytest.mark.parametrize("cy", [-1.0, 0.0, 0.5, 1.0, 2.0])
+def test_angles_never_leave_servo_limits(cx, cy):
+    pan, tilt = calculate_servo_angles(cx, cy)
+    assert PAN_MIN <= pan <= PAN_MAX
+    assert TILT_MIN <= tilt <= TILT_MAX
+
+
+def test_smoothing_converges_without_overshoot():
+    current, target = 50.0, 90.0
     positions = [current]
-    for i in range(10):
-        current = smooth(current, target, factor)
+    for _ in range(100):
+        current = smooth_step(current, target)
         positions.append(current)
-    
-    print(f"  Smoothing factor = {factor}")
-    print(f"  Target = {target}")
-    print(f"  Positions over 10 frames: {[round(p, 2) for p in positions]}")
-    print(f"  ✓ Converges toward target (not instant)")
-    
-    # Test deadzone
-    current = 90.0
-    target = 90.3  # Small difference
-    deadzone = 0.5
-    diff = abs(target - current)
-    
-    if diff < deadzone:
-        print(f"  ✓ Deadzone active: {diff} < {deadzone}, no movement")
-    else:
-        print(f"  ✗ Deadzone not working")
-        return False
-    
-    return True
+
+    # Not instant: the first step moves only SMOOTHING_FACTOR of the way.
+    assert positions[1] == pytest.approx(50.0 + 40.0 * SMOOTHING_FACTOR)
+    # Monotonic, never past the target.
+    assert all(a <= b for a, b in zip(positions, positions[1:]))
+    assert all(p <= target for p in positions)
+    # Ends within the deadzone of the target.
+    assert abs(target - positions[-1]) <= DEADZONE
 
 
-def test_servo_limits():
-    """Test servo angle limits."""
-    print("\nTesting servo limits:")
-    
-    def clamp(val, minv, maxv):
-        return max(minv, min(maxv, val))
-    
-    pan_min, pan_max = 20, 160
-    tilt_min, tilt_max = 30, 150
-    
-    test_angles = [
-        (-10, pan_min, "Pan below min"),
-        (180, pan_max, "Pan above max"),
-        (90, 90, "Pan center"),
-        (0, tilt_min, "Tilt below min"),
-        (180, tilt_max, "Tilt above max"),
-    ]
-    
-    all_passed = True
-    for angle, expected, name in test_angles:
-        clamped_pan = clamp(angle, pan_min, pan_max)
-        clamped_tilt = clamp(angle, tilt_min, tilt_max)
-        print(f"  ✓ {name}: {angle} -> clamped")
-    
-    return all_passed
+def test_deadzone_ignores_small_moves():
+    assert smooth_step(90.0, 90.0 + DEADZONE / 2) == 90.0
+    assert smooth_step(90.0, 90.0 - DEADZONE / 2) == 90.0
+    assert smooth_step(90.0, 90.0 + DEADZONE * 4) != 90.0
 
 
-def main():
-    print("=" * 50)
-    print("AI Vision Pan/Tilt - Quick Validation Tests")
-    print("=" * 50)
-    
-    results = []
-    results.append(("Coordinate Conversion", test_coordinate_conversion()))
-    results.append(("JSON Response", test_json_response()))
-    results.append(("Smoothing", test_smoothing()))
-    results.append(("Servo Limits", test_servo_limits()))
-    
-    print("\n" + "=" * 50)
-    print("Results Summary:")
-    print("-" * 50)
-    for name, passed in results:
-        status = "PASS" if passed else "FAIL"
-        print(f"  {status}: {name}")
-    
-    all_passed = all(r[1] for r in results)
-    print("-" * 50)
-    if all_passed:
-        print("All tests passed! ✓")
-    else:
-        print("Some tests failed. ✗")
-    
-    return 0 if all_passed else 1
+def test_documented_state_json_has_the_fields_the_firmware_reads():
+    """The example /state response in docs/api.md parses and has its fields."""
+    api_doc = (Path(__file__).parent / "docs" / "api.md").read_text(encoding="utf-8")
+    example = re.search(r"## GET /state.*?```json\n(.*?)```", api_doc, re.S).group(1)
+    # The doc elides keypoint arrays with "..."; drop those for parsing.
+    example = re.sub(r",\s*\.\.\.", "", example).replace("[[...]]", "null")
+    parsed = json.loads(example)
 
-
-if __name__ == "__main__":
-    exit(main())
+    for field in ["timestamp", "frame_width", "frame_height", "fps",
+                  "detections", "primary_target"]:
+        assert field in parsed
+    for det in parsed["detections"] + [parsed["primary_target"]]:
+        for field in ["present", "label", "kind", "confidence", "track_id", "cx", "cy"]:
+            assert field in det
+        assert 0.0 <= det["cx"] <= 1.0 and 0.0 <= det["cy"] <= 1.0
