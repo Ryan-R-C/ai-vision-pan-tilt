@@ -85,6 +85,9 @@ python vision_bridge.py --source 0 --conf 0.3
 
 ## Step 5: Smoothing Tuning
 
+Only used with `#define USE_PID 0`; with the PID (the default) tune the gains
+instead (Step 8).
+
 ### Adjust Response Speed
 ```cpp
 #define SMOOTHING_FACTOR 0.15  // Lower = slower/more stable
@@ -97,7 +100,7 @@ python vision_bridge.py --source 0 --conf 0.3
 | 0.30  | Fast, may jitter |
 | 0.50  | Very fast, aggressive |
 
-## Step 6: Deadzone Adjustment
+## Step 6: Deadzone Adjustment (USE_PID 0)
 
 ### Reduce Noise
 ```cpp
@@ -135,38 +138,20 @@ def calibrate(target_cx=0.5, target_cy=0.5, tolerance=0.05):
     bridge.cap.release()
 ```
 
-## Step 8: PID Controller (Advanced)
+## Step 8: PID Gains
 
-For physical hardware with inertia, implement PID:
-
-```cpp
-// Add to sketch.ino
-#define PID_KP 2.0
-#define PID_KI 0.1
-#define PID_KD 0.05
-
-struct PID {
-    float Kp, Ki, Kd;
-    float integral, prev_error;
-};
-
-PID pid_pan = {2.0, 0.1, 0.05};
-PID pid_tilt = {2.0, 0.1, 0.05};
-
-float pid_compute(PID& pid, float error, float dt) {
-    pid.integral += error * dt;
-    float derivative = (error - pid.prev_error) / dt;
-    pid.prev_error = error;
-    return pid.Kp * error + pid.Ki * pid.integral + pid.Kd * derivative;
-}
-```
+The firmware drives each axis with a PID controller (`USE_PID 1`, the
+default). Its gains and speed limit are `PID_KP`, `PID_KI`, `PID_KD` and
+`PID_MAX_SPEED` in `sketch.ino`. The defaults are tuned for the Wokwi
+simulation; on real servos, start from them and follow the tuning steps in
+[pid-control.md](pid-control.md).
 
 ## Calibration Checklist
 
 - [ ] Servo center positions verified
 - [ ] FoV values matched to actual camera
 - [ ] Servo angle limits safe (no binding)
-- [ ] Smoothing factor appropriate
+- [ ] PID gains (or smoothing factor, with `USE_PID 0`) appropriate
 - [ ] Deadzone eliminates jitter
 - [ ] Target loss/recovery timing acceptable
 
@@ -174,8 +159,8 @@ float pid_compute(PID& pid, float error, float dt) {
 
 | Symptom | Likely Cause | Fix |
 |---------|--------------|-----|
-| Servos vibrate | Deadzone too low | Increase DEADZONE |
-| Slow response | Smoothing too low | Increase SMOOTHING_FACTOR |
+| Servos vibrate | `PID_KP` / `PID_KD` too high (or deadzone too low with `USE_PID 0`) | Lower them (or increase DEADZONE) |
+| Slow response | `PID_KP` / `PID_MAX_SPEED` too low (or smoothing too low with `USE_PID 0`) | Increase `PID_KP` / `PID_MAX_SPEED` (or SMOOTHING_FACTOR) |
 | Target at wrong angle | FoV mismatch | Recalculate/set FoV values |
-| Overshooting | PID needed on physical | Implement PID controller |
+| Overshooting | PID gains too aggressive for the servo | Lower `PID_KP` / `PID_KI` (see pid-control.md) |
 | LEDs always red | HTTP unreachable | Check Wokwi IoT gateway or use DEMO_MODE |

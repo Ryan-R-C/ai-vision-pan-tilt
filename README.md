@@ -16,7 +16,7 @@ A computer vision project that tracks people and objects with YOLO + pose estima
 │  • YOLO11n - detection + tracking   │  GET /state        │  • 2x servo (pan/tilt)│
 │  • YOLO11n-pose - 17 keypoints      │  {cx, cy, track_id,│  • SSD1306 OLED       │
 │  • ByteTrack - persistent IDs       │   confidence, ...} │  • 3x status LEDs     │
-│  • Flask HTTP server + dashboard    │                    │  • smoothing + limits │
+│  • Flask HTTP server + dashboard    │                    │  • PID + servo limits │
 └─────────────────────────────────────┘                    └───────────────────────┘
 ```
 
@@ -24,7 +24,7 @@ A computer vision project that tracks people and objects with YOLO + pose estima
 
 - **Vision bridge** (`vision_bridge.py`): Python 3.10+ (CI uses 3.10, `.python-version` pins 3.12), OpenCV, Ultralytics YOLO11 (PyTorch), Flask.
 - **Dashboard** (`dashboard/index.html`): a single static HTML page with inline JavaScript, served by the bridge. It polls `/state` and shows the MJPEG `/video_feed`.
-- **Firmware** (`sketch.ino`): Arduino C++ for the ESP32 with ESP32Servo, Adafruit SSD1306/GFX and ArduinoJson; circuit in `diagram.json`, libraries in `libraries.txt`.
+- **Firmware** (`sketch.ino`, `pid_controller.h`): Arduino C++ for the ESP32 with ESP32Servo, Adafruit SSD1306/GFX and ArduinoJson; circuit in `diagram.json`, libraries in `libraries.txt`. Each servo axis is driven by a PID controller ([docs/pid-control.md](docs/pid-control.md)).
 
 ## Quick start
 
@@ -81,7 +81,7 @@ With the bridge running, open <http://localhost:8000/dashboard>. It shows the li
 ### 4. ESP32 simulation (Wokwi)
 
 1. Open a new [Wokwi ESP32 project](https://wokwi.com/projects/new/esp32).
-2. Copy `sketch.ino`, `diagram.json` and `libraries.txt` into the project.
+2. Copy `sketch.ino`, `diagram.json` and `libraries.txt` into the project, and add `pid_controller.h` as a new file (the sketch does not compile without it).
 3. Keep `#define DEMO_MODE 1` for a standalone simulation.
 4. Press **Play**: the servos follow a synthetic target moving in a figure-8.
 
@@ -106,7 +106,7 @@ pip install -r requirements.txt pytest
 pytest
 ```
 
-`test_dashboard_signal_loss.py` runs the dashboard's script in Node and is skipped when `node` is not installed. The validation checks also run without pytest:
+`test_dashboard_signal_loss.py` runs the dashboard's script in Node and is skipped when `node` is not installed. `test_pid_controller.py` compiles the firmware's PID controller with the host C++ compiler and is skipped when neither `g++` nor `c++` is installed. The firmware itself is compiled for the ESP32 by `.github/workflows/firmware.yml`. The validation checks also run without pytest:
 
 ```bash
 python test_validation.py   # Expected: All tests passed! ✓
@@ -119,20 +119,23 @@ ai-vision-pan-tilt/
 ├── vision_bridge.py               # Python server (YOLO + ByteTrack + Flask)
 ├── dashboard/index.html           # Web dashboard served at /dashboard
 ├── sketch.ino                     # ESP32 firmware
+├── pid_controller.h               # PID controller used by the firmware
 ├── diagram.json                   # Wokwi circuit
 ├── libraries.txt                  # Arduino libraries (Wokwi)
 ├── requirements.txt               # Python dependencies
 ├── test_vision_bridge.py          # Flask API tests (pytest)
 ├── test_dashboard_signal_loss.py  # Dashboard signal-loss tests (pytest + Node)
 ├── test_validation.py             # Quick logic checks (coordinates, JSON, smoothing, limits)
+├── test_pid_controller.py         # PID controller tests (pytest + g++)
+├── test_pid_controller.cpp        # Host harness for the PID tests
 ├── PYTHON_SETUP.md                # Python environment notes
 ├── STUDY_NOTES.md                 # Study notes and getting started
-├── .github/workflows/tests.yml    # CI
+├── .github/workflows/             # CI: tests.yml, firmware.yml, lint.yml
 └── docs/
     ├── architecture.md            # Detailed architecture
     ├── api.md                     # HTTP API reference
     ├── calibration.md             # Servo/camera calibration guide
-    ├── pid-control.md             # PID controller implementation
+    ├── pid-control.md             # PID servo control: design and tuning
     └── study-guide.py             # Modular study guide (python docs/study-guide.py)
 ```
 
@@ -161,8 +164,14 @@ Key defines in `sketch.ino`:
 #define PAN_MAX 160
 #define TILT_MIN 30
 #define TILT_MAX 150
-#define SMOOTHING_FACTOR 0.15 // Interpolation (lower = smoother)
-#define DEADZONE 0.5          // Ignore tiny movements
+#define USE_PID 1             // 1 = PID servo control, 0 = smoothing below
+#define PID_KP 8.0            // (deg/s) per deg of error
+#define PID_KI 1.5            // (deg/s) per (deg*s) of accumulated error
+#define PID_KD 0.1            // (deg/s) per (deg/s) of angle change
+#define PID_MAX_SPEED 120.0   // Servo speed limit (deg/s)
+#define PID_MAX_DT 0.1        // Longest PID time step (s)
+#define SMOOTHING_FACTOR 0.15 // USE_PID 0: interpolation (lower = smoother)
+#define DEADZONE 0.5          // USE_PID 0: ignore tiny movements
 #define POLL_INTERVAL 100     // HTTP poll interval (ms)
 ```
 
@@ -203,7 +212,7 @@ tilt = 90 + (0.5 - cy) * 80;   // 80° vertical FOV (inverted Y)
 - [x] Manual target lock via the web dashboard
 - [x] Multi-target selection UI (detection list in the dashboard: lock or unlock any tracked target)
 - [ ] Keypoint-based tracking (follow a specific body part)
-- [ ] PID controller for smoother physical movement (see [docs/pid-control.md](docs/pid-control.md))
+- [x] PID controller for smoother physical movement (see [docs/pid-control.md](docs/pid-control.md))
 - [ ] Target loss/recovery simulation
 - [ ] Calibration routine for physical hardware (see [docs/calibration.md](docs/calibration.md))
 
