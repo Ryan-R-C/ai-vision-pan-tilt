@@ -106,7 +106,7 @@ tilt_angle = 90 + (0.5 - cy) * 80
 - Y axis inverted (image top = tilt up)
 - Exercise: Convert (0.5, 0.5) -> (90, 90)
 
-4.4 Smoothing
+4.4 Smoothing (with USE_PID 0; the default is PID, see 6.1)
 - Linear interpolation: new = old + (target - old) * factor
 - factor = 0.15 means 15% toward target per frame
 - Prevents jitter and mechanical shock
@@ -142,9 +142,12 @@ KEYWORDS: HTTP Client, JSON parsing, State machine
 """
 6.1 PID Control
 - Proportional, Integral, Derivative
-- For physical servo inertia
+- The firmware's default servo control (pid_controller.h, USE_PID 1)
+- Output is a speed (deg/s), integrated into the servo angle
+- Anti-windup, derivative on measurement, reset when a target appears or is lost
 - See docs/pid-control.md
-- Exercise: Tune PID constants
+- Exercise: Change PID_KP / PID_KI in sketch.ino and run pytest
+  test_pid_controller.py to see the step response change
 
 6.2 Calibration
 - Camera FoV measurement

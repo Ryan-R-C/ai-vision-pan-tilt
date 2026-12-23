@@ -9,6 +9,7 @@ ai-vision-pan-tilt/
 ├── vision_bridge.py      # Main Python server
 ├── dashboard/index.html  # Web dashboard served at /dashboard
 ├── sketch.ino            # ESP32 firmware (Arduino C++)
+├── pid_controller.h      # PID controller used by the firmware
 ├── diagram.json          # Wokwi circuit (JSON)
 ├── libraries.txt         # Required Arduino libraries
 ├── requirements.txt      # Python dependencies
@@ -19,7 +20,7 @@ ai-vision-pan-tilt/
     ├── architecture.md   # Detailed architecture
     ├── api.md            # HTTP API reference
     ├── calibration.md    # Calibration guide
-    ├── pid-control.md    # PID implementation
+    ├── pid-control.md    # PID servo control: design and tuning
     └── study-guide.py    # Modular study guide
 ```
 
@@ -99,7 +100,7 @@ curl http://localhost:8000/state | python -m json.tool
 
 1. **Multi-target selection** - the dashboard lists every tracked detection with a Lock/Unlock button; picking a target by clicking its box on the video is still open
 2. **Manual lock-on** - follow a specific target permanently
-3. **PID control** - see `docs/pid-control.md`
+3. **PID control** - done: each servo axis has a PID controller (`pid_controller.h`, `USE_PID` in `sketch.ino`); next, tune the gains on real servos with `docs/pid-control.md`
 4. **Hands-on calibration** - see `docs/calibration.md`
 5. **Real-time dashboard** - a polling dashboard now exists at `/dashboard`; a WebSocket + Vue.js version was the original idea
 

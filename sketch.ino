@@ -25,6 +25,7 @@
 #include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
+#include "pid_controller.h"
 
 // ==================== CONFIGURAÇÃO ====================
 
@@ -68,6 +69,15 @@ const char* STATE_URL = "http://host.wokwi.internal:8000/state";
 // Deadzone (ignora movimentos muito pequenos)
 #define DEADZONE 0.5
 
+// PID servo control (see docs/pid-control.md). 1 = PID, 0 = smoothServos().
+#define USE_PID 1
+// The PID output is a servo speed in deg/s, integrated into the angle.
+#define PID_KP 8.0          // (deg/s) per deg of error
+#define PID_KI 1.5          // (deg/s) per (deg * s) of accumulated error
+#define PID_KD 0.1          // (deg/s) per (deg/s) of angle change
+#define PID_MAX_SPEED 120.0 // deg/s, output limit (+/-)
+#define PID_MAX_DT 0.1      // s, longest time step fed to the PID
+
 // Timeout HTTP (ms)
 #define HTTP_TIMEOUT 500
 
@@ -87,6 +97,13 @@ float currentTilt = TILT_CENTER;
 // Alvo calculado (bruto, antes de suavizar)
 float targetPan = PAN_CENTER;
 float targetTilt = TILT_CENTER;
+
+// PID controllers: setpoint = target angle, measurement = commanded angle,
+// output = servo speed (deg/s).
+PidController pidPan(PID_KP, PID_KI, PID_KD, -PID_MAX_SPEED, PID_MAX_SPEED);
+PidController pidTilt(PID_KP, PID_KI, PID_KD, -PID_MAX_SPEED, PID_MAX_SPEED);
+unsigned long lastMicros = 0;  // time of the previous loop(), for dt
+bool wasPresent = false;       // tracking.present in the previous loop()
 
 // Estado do tracking
 struct TrackingState {
@@ -211,6 +228,19 @@ void smoothServos() {
   }
   
   // Escreve nos servos
+  servoPan.write(currentPan);
+  servoTilt.write(currentTilt);
+}
+
+// Moves the servos with the PID controllers. dt in seconds.
+void pidServos(float dt) {
+  // The PID gives a speed (deg/s); integrate it into the commanded angle.
+  currentPan += pidPan.update(targetPan, currentPan, dt) * dt;
+  currentTilt += pidTilt.update(targetTilt, currentTilt, dt) * dt;
+
+  currentPan = clamp(currentPan, PAN_MIN, PAN_MAX);
+  currentTilt = clamp(currentTilt, TILT_MIN, TILT_MAX);
+
   servoPan.write(currentPan);
   servoTilt.write(currentTilt);
 }
@@ -374,8 +404,14 @@ void setup() {
     Serial.println("[INFO] Modo DEMO ativo - posições sintéticas");
   }
   
+  // PID: start from rest at the center position
+  pidPan.reset();
+  pidTilt.reset();
+  wasPresent = tracking.present;
+
   Serial.println("[INFO] Setup completo. Loop principal iniciado.");
   lastPoll = millis();
+  lastMicros = micros();
 }
 
 // ==================== LOOP PRINCIPAL ====================
@@ -383,6 +419,13 @@ void setup() {
 void loop() {
   unsigned long now = millis();
   loopCount++;
+
+  // Time since the previous loop() for the PID, in seconds. Clamped so a slow
+  // HTTP request (up to HTTP_TIMEOUT) does not become one huge step.
+  unsigned long nowMicros = micros();
+  float dt = (nowMicros - lastMicros) / 1000000.0f;
+  lastMicros = nowMicros;
+  if (dt > PID_MAX_DT) dt = PID_MAX_DT;
   
   // Polling do estado (demo ou HTTP)
   if (now - lastPoll >= POLL_INTERVAL) {
@@ -401,8 +444,21 @@ void loop() {
     }
   }
   
+  // A target appeared or was lost: start the PID afresh (no stale integral
+  // or derivative history).
+  if (tracking.present != wasPresent) {
+    pidPan.reset();
+    pidTilt.reset();
+    wasPresent = tracking.present;
+  }
+
   // Suaviza e move servos
+#if USE_PID
+  pidServos(dt);
+#else
+  (void)dt;  // only the PID uses dt
   smoothServos();
+#endif
   
   // LEDs indicadores
   if (tracking.present && tracking.confidence > 0.6) {

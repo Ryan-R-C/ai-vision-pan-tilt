@@ -51,8 +51,8 @@ Frame Capture → YOLO11n Detection → ByteTrack Tracking → YOLO11n-pose → 
 - **Pan (GPIO 18)**: Horizontal rotation, 20°-160°
 - **Tilt (GPIO 19)**: Vertical rotation, 30°-150°
 - Center position: 90°, 90°
-- Smoothing via linear interpolation (lerp) with configurable factor
-- Deadzone prevents micro-jitter
+- PID control per axis (`pid_controller.h`, `USE_PID 1`): the PID outputs a speed (deg/s, limited to `PID_MAX_SPEED`) that is integrated into the commanded angle; see [pid-control.md](pid-control.md)
+- With `USE_PID 0`: smoothing via linear interpolation (lerp) with configurable factor, and a deadzone that prevents micro-jitter
 
 ### Coordinate → Angle Mapping
 ```
@@ -108,7 +108,7 @@ tilt = TILT_CENTER + (0.5 - cy) * TILT_FOV
 ### Physical Hardware
 - Replace Wokwi with real ESP32 + servos
 - Calibrate FOV values for actual camera+lens
-- Add PID controller for physical inertia compensation
+- Tune the PID gains for the real servos (see [pid-control.md](pid-control.md))
 - Consider power supply for servos (separate from ESP32)
 
 ## Extensibility Points

@@ -1,203 +1,159 @@
-# PID Controller Implementation
+# PID Servo Control
 
-## Overview
+The firmware moves each servo axis with a PID controller. The controller is
+in `pid_controller.h`, next to `sketch.ino`; the gains and switches are
+`#define`s in `sketch.ino`. The older exponential smoothing
+(`smoothServos()`) is still there and can be selected with `USE_PID 0`.
 
-PID (Proportional-Integral-Derivative) control provides smooth, precise servo movement with feedback. This is essential for physical hardware where servo inertia and mechanical backlash cause oscillation.
+## Design: the PID output is a speed
 
-## When to Use PID
+Hobby servos (SG90, MG996R) take an angle command and give no position
+feedback. So the firmware cannot measure where the servo really is. It uses
+the angle it last commanded instead:
 
-- Physical servos (not simulated)
-- High-speed camera panning
-- Precision tracking required
-- Mechanical backlash compensation needed
+- **Setpoint**: the target angle (`targetPan`, `targetTilt`) computed from the
+  `/state` coordinates by `calculateServoAngles()`.
+- **Measurement**: the commanded angle (`currentPan`, `currentTilt`).
+- **Output**: a speed in deg/s, limited to ±`PID_MAX_SPEED`.
 
-## PID Theory
-
-```
-Control Output = Kp * error + Ki * integral + Kd * derivative
-```
-
-- **Kp (Proportional)**: Reacts to current error. Larger = faster response.
-- **Ki (Integral)**: Reacts to accumulated error over time. Eliminates steady-state offset.
-- **Kd (Derivative)**: Reacts to rate of change. Damps oscillations.
-
-## Implementation (ESP32 Firmware)
-
-Add to `sketch.ino`:
+Each loop, `pidServos(dt)` integrates the speed into the commanded angle,
+clamps it to the servo limits and writes it:
 
 ```cpp
-// ==================== PID CONFIG ====================
-#define USE_PID 1
-
-struct PID {
-    float Kp, Ki, Kd;
-    float integral, prev_error;
-    float out_min, out_max;
-};
-
-PID pid_pan = {
-    .Kp = 3.0, .Ki = 0.1, .Kd = 0.2,
-    .out_min = 20, .out_max = 160
-};
-
-PID pid_tilt = {
-    .Kp = 4.0, .Ki = 0.15, .Kd = 0.3,
-    .out_min = 30, .out_max = 150
-};
-
-// ==================== PID FUNCTIONS ====================
-void pid_reset(PID& pid) {
-    pid.integral = 0;
-    pid.prev_error = 0;
-}
-
-float pid_compute(PID& pid, float target, float current, float dt) {
-    float error = target - current;
-    
-    // Anti-windup for integral term
-    pid.integral += error * dt;
-    float windup_limit = (pid.out_max - pid.out_min) * 2;
-    pid.integral = constrain(pid.integral, -windup_limit, windup_limit);
-    
-    float derivative = (error - pid.prev_error) / dt;
-    pid.prev_error = error;
-    
-    float output = pid.Kp * error + pid.Ki * pid.integral + pid.Kd * derivative;
-    return constrain(output, pid.out_min, pid.out_max);
-}
+currentPan += pidPan.update(targetPan, currentPan, dt) * dt;
+currentPan = clamp(currentPan, PAN_MIN, PAN_MAX);
+servoPan.write(currentPan);
 ```
 
-## Integration with Main Loop
+Because the output is a speed, the speed limit also caps how fast the camera
+swings, which protects the mechanics and keeps the video usable.
 
-```cpp
-void loop() {
-    static unsigned long last_update = 0;
-    unsigned long now = millis();
-    float dt = (now - last_update) / 1000.0;  // Convert to seconds
-    
-    if (dt < 0.01) dt = 0.01;  // Minimum 10ms
-    last_update = now;
-    
-    // Calculate target angles (as before)
-    calculateServoAngles(tracking.cx, tracking.cy, targetPan, targetTilt);
-    
-    // PID control
-#if USE_PID
-    currentPan = pid_compute(pid_pan, targetPan, currentPan, dt);
-    currentTilt = pid_compute(pid_tilt, targetTilt, currentTilt, dt);
-#else
-    // Simple smoothing
-    smoothServos();
-#endif
-    
-    // Write servos
-    servoPan.write(currentPan);
-    servoTilt.write(currentTilt);
-}
-```
+## Control law
 
-## Tuning Guidelines
+`PidController::update(setpoint, measurement, dt)` does, in order:
 
-### Ziegler-Nichols Method
+1. If `dt` is not greater than 0 (this includes NaN), return the previous
+   output and change nothing.
+2. `e = setpoint - measurement`, `P = kp * e`.
+3. `D = -kd * (measurement - previousMeasurement) / dt`, or 0 on the first
+   call after a reset. This is the derivative **on the measurement**, not on
+   the error, so a jump in the setpoint (a new target) does not cause a spike
+   ("derivative kick").
+4. Integral candidate: `I' = clamp(I + ki * e * dt, outMin, outMax)`.
+5. `uRaw = P + I' + D`.
+6. **Anti-windup (conditional integration)**: keep `I'` unless the output would
+   saturate and the error pushes further into saturation
+   (`uRaw > outMax && e > 0`, or `uRaw < outMin && e < 0`); then the integral
+   stays as it was.
+7. `u = clamp(P + I + D, outMin, outMax)`. Store the measurement and `u`.
 
-1. Set Ki = 0, Kd = 0
-2. Increase Kp until system oscillates
-3. Note critical gain (Kc) and period (Pc)
-4. Set:
-   - `Kp = 0.6 * Kc`
-   - `Ki = 1.2 * Kc / Pc`
-   - `Kd = 0.075 * Kc * Pc`
+The integral is also clamped to the output limits, so it can never hold more
+than the full speed range.
 
-### Practical Starting Values
+The header is plain C++ with no Arduino dependency. It avoids `min`, `max`,
+`constrain` and `<algorithm>`, because Arduino defines those names as macros;
+it uses a private `clampf()` instead.
 
-| Hardware | Kp | Ki | Kd |
-|----------|-----|-----|-----|
-| Microservo (SG90) | 2-4 | 0.05-0.2 | 0.1-0.3 |
-| Metal Servo (MG996R) | 1-3 | 0.01-0.1 | 0.05-0.2 |
-| High-torque Servo | 0.5-2 | 0.01-0.05 | 0.05-0.15 |
+## When the controllers are reset
 
-## Tuning Process
+`reset()` clears the integral, the derivative history and the last output.
+The firmware calls it:
 
-### Step 1: P-Only (Proportional Only)
-```cpp
-pid_pan.Ki = 0;
-pid_pan.Kd = 0;
-// Increase Kp until smooth response
-```
+- in `setup()`, before the first loop;
+- whenever `tracking.present` changes (a target appears or is lost), so a
+  stale integral from the previous target is not applied to the next one.
 
-### Step 2: Add I (Integral)
-```cpp
-pid_pan.Ki = 0.05;
-// Small value to eliminate steady-state offset
-```
+While no target is present the target angle stays where it was, so the
+servos hold their position.
 
-### Step 3: Add D (Derivative)
-```cpp
-pid_pan.Kd = 0.1;
-// Dampens oscillations
-```
+## Time step
 
-## Common Issues
+`loop()` measures `dt` with `micros()` (wrap-around safe with unsigned
+arithmetic) and clamps it to at most `PID_MAX_DT`. An HTTP request can block
+the loop for up to `HTTP_TIMEOUT` (500 ms); without the clamp that pause would
+turn into one large jump. A `dt` of 0 is ignored by the controller.
 
-| Symptom | Issue | Solution |
-|---------|-------|----------|
-| Constant drift | Ki too small | Increase Ki gradually |
-| Overshoot | Kp too high or Kd too low | Decrease Kp, increase Kd |
-| Oscillation | Ki too high | Decrease Ki |
-| Slow response | Kp too low | Increase Kp |
-| Windup | | Add integral clamping |
+## Configuration
 
-## Advanced: Feedforward Control
+In `sketch.ino`:
 
-Add cosine-based heading prediction for smoother panning:
+| Define | Default | Unit | Meaning |
+|--------|---------|------|---------|
+| `USE_PID` | `1` | - | 1 = PID (`pidServos()`), 0 = exponential smoothing (`smoothServos()`) |
+| `PID_KP` | `8.0` | (deg/s) per deg | Speed per degree of error |
+| `PID_KI` | `1.5` | (deg/s) per (deg·s) | Speed per accumulated error |
+| `PID_KD` | `0.1` | (deg/s) per (deg/s) | Damping on the rate of change of the angle |
+| `PID_MAX_SPEED` | `120.0` | deg/s | Output limit (±) |
+| `PID_MAX_DT` | `0.1` | s | Longest time step given to the PID |
 
-```cpp
-float predicted_target = target_angle + (target_angle - prev_target_angle) / dt * 0.1;
-output = pid_compute(pid, predicted_target, current, dt);
-```
+Pan and tilt use the same gains.
 
-## Alternative: State-Space PID
+With these values a 40° step (90° → 130°) settles within 0.5° in about
+0.6 s with about 0.3° overshoot, and a target moving at 6.6°/s is followed with
+less than 0.2° lag, in the simulation used by the tests (below).
 
-For more advanced control:
+## Tuning
 
-```cpp
-struct StateSpacePID {
-    float kp, ki, kd;
-    float e_int, e_prev;
-    
-    float update(float error, float dt) {
-        e_int += error * dt;
-        float de = (error - e_prev) / dt;
-        e_prev = error;
-        return kp * error + ki * e_int + kd * de;
-    }
-};
-```
+The plant is already an integrator (speed in, angle out), so the
+proportional term alone removes a constant error. Tune in this order:
 
-## Full Example with All Optimizations
+1. **`PID_KP`** sets the response speed: the error decays with a time
+   constant of about `1 / PID_KP` seconds (0.125 s at 8.0). Raise it for
+   snappier tracking; lower it if a real servo, which lags behind the command,
+   starts to oscillate.
+2. **`PID_KI`** removes the lag when following a moving target (without it the
+   lag is `speed / PID_KP`). Keep it well below `PID_KP`: a large value adds
+   overshoot and a slow tail after big moves.
+3. **`PID_KD`** adds damping. With a measured angle that is the commanded
+   angle it matters little; raise it carefully on real hardware if the camera
+   overshoots, since it also amplifies jitter in the target.
+4. **`PID_MAX_SPEED`** caps the swing speed. Lower it for heavy cameras or weak
+   servos.
 
-```cpp
-// In loop()
-#if USE_PID
-    // Calculate desired angle
-    float desired_pan = calculatePanAngle(tracking.cx);
-    float desired_tilt = calculateTiltAngle(tracking.cy);
-    
-    // PID with dt
-    float dt = (millis() - last_pid_ms) / 1000.0;
-    current_pan = pid_compute(pid_pan, desired_pan, current_pan, dt);
-    current_tilt = pid_compute(pid_tilt, desired_tilt, current_tilt, dt);
-    
-    // Output limits already in pid_compute
-#else
-    // Simple smoothing fallback
-    smoothServos();
-#endif
-```
+| Symptom | Likely cause | Change |
+|---------|--------------|--------|
+| Slow to reach the target | `PID_KP` too low or `PID_MAX_SPEED` too low | Raise `PID_KP` / `PID_MAX_SPEED` |
+| Oscillates around the target | `PID_KP` too high for the servo's lag | Lower `PID_KP`, raise `PID_KD` a little |
+| Lags behind a moving target | `PID_KI` too low | Raise `PID_KI` |
+| Overshoots after big moves | `PID_KI` too high | Lower `PID_KI` |
+| Jitters with a noisy target | `PID_KD` or `PID_KP` too high | Lower them, or raise the confidence threshold in the bridge |
 
-## When NOT to Use PID
+## Wokwi
 
-- **Wokwi simulation**: DEMO_MODE already provides smooth motion
-- **Low-speed tracking**: Simple smoothing sufficient
-- **Single target only**: No need for complex control
-- **Prototype/testing**: Start with simple smoothing, add PID later
+`pid_controller.h` is a separate file. In a Wokwi project, create a new file
+named `pid_controller.h` in the editor (next to `sketch.ino`, `diagram.json`
+and `libraries.txt`) and paste its contents. Without it the sketch does not
+compile.
+
+In the Arduino IDE, keep the header in the same folder as the sketch.
+
+## Tests
+
+`test_pid_controller.py` compiles `pid_controller.h` with the host C++
+compiler (`g++` or `c++`, skipped if neither is installed) together with the
+harness `test_pid_controller.cpp`, and runs it against a simulated servo axis
+(10 ms step, 30 ms velocity lag). The gains are read from `sketch.ino`, so the
+shipped values are the ones tested. It checks:
+
+- step response 90° → 130°: settles within 0.5° in 300 steps, overshoot < 2°,
+  output within the speed limit;
+- saturation at exactly ±`PID_MAX_SPEED`;
+- anti-windup: the integral stays bounded while the plant is stuck, and the
+  axis recovers quickly once released;
+- no derivative kick on a setpoint step;
+- `reset()` clears the integral and derivative history;
+- `dt` of 0, negative or NaN returns the previous output and leaves the state
+  unchanged;
+- ramp tracking at 6.6°/s with less than 0.5° lag.
+
+It also checks that `sketch.ino` includes the header and that the firmware CI
+(`.github/workflows/firmware.yml`) copies every local header into the sketch
+folder it compiles.
+
+## When to use `USE_PID 0`
+
+The exponential smoothing in `smoothServos()` moves a fixed fraction
+(`SMOOTHING_FACTOR`) of the remaining distance per loop, with a `DEADZONE`.
+It depends on the loop rate and has no speed limit, but it is simpler to
+reason about. Use it to compare the two, or if the PID misbehaves on your
+hardware while you tune it.
