@@ -1,0 +1,16 @@
+[trama]
+version = "0.1.0-dev.0"
+mode = "ADOPTION"
+docs_language = "en"
+
+[app]
+path = "."
+check_command = "ruff check --isolated --select E4,E7,E9,F . && pytest"
+code_paths = ["vision_bridge.py", "dashboard/**", "sketch.ino", "diagram.json", "test_*.py"]
+
+[tools]
+enabled = ["claude-code"]
+
+[ci]
+mode = "WARN"
+warn_since = "2026-12-23"
