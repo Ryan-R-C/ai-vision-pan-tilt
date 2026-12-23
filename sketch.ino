@@ -116,7 +116,9 @@ float clamp(float val, float minv, float maxv) {
   return max(minv, min(maxv, val));
 }
 
-float lerp(float a, float b, float t) {
+// Not named lerp: with recent ESP32 Arduino cores (C++20, seen with 4.0.0) the
+// standard library also declares lerp(), and a global one fails to compile.
+float lerpFloat(float a, float b, float t) {
   return a + (b - a) * t;
 }
 
@@ -202,10 +204,10 @@ void smoothServos() {
   float tiltDiff = abs(targetTilt - currentTilt);
   
   if (panDiff > DEADZONE) {
-    currentPan = lerp(currentPan, targetPan, SMOOTHING_FACTOR);
+    currentPan = lerpFloat(currentPan, targetPan, SMOOTHING_FACTOR);
   }
   if (tiltDiff > DEADZONE) {
-    currentTilt = lerp(currentTilt, targetTilt, SMOOTHING_FACTOR);
+    currentTilt = lerpFloat(currentTilt, targetTilt, SMOOTHING_FACTOR);
   }
   
   // Escreve nos servos
