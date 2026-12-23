@@ -13,6 +13,7 @@ AI Vision Pan/Tilt: a Python "vision bridge" runs YOLO11 detection + pose estima
 - `sketch.ino` - ESP32 firmware (Arduino C++). `diagram.json` - Wokwi circuit. `libraries.txt` - Arduino libraries for Wokwi.
 - `test_vision_bridge.py` - Flask API tests (no models loaded; uses dummy model paths).
 - `test_dashboard_signal_loss.py` - runs the dashboard's inline script in Node against a scripted `/state`; skipped when `node` is missing.
+- `test_dashboard_targets.py` - same Node approach for the dashboard's multi-target list (row content, order, lock/unlock buttons).
 - `test_validation.py` - quick logic checks (coordinate conversion, JSON shape, smoothing, servo limits); also runnable as a script.
 - `docs/` - `architecture.md`, `api.md`, `calibration.md`, `pid-control.md`, `study-guide.py`.
 - `PYTHON_SETUP.md`, `STUDY_NOTES.md` - setup and study notes.

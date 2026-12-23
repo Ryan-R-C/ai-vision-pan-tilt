@@ -97,7 +97,7 @@ curl http://localhost:8000/state | python -m json.tool
 
 ## Recommended next steps
 
-1. **Multi-target selection** - UI to choose between detections
+1. **Multi-target selection** - the dashboard lists every tracked detection with a Lock/Unlock button; picking a target by clicking its box on the video is still open
 2. **Manual lock-on** - follow a specific target permanently
 3. **PID control** - see `docs/pid-control.md`
 4. **Hands-on calibration** - see `docs/calibration.md`
