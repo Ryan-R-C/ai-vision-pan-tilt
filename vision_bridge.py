@@ -29,6 +29,59 @@ from ultralytics import YOLO
 STALE_AFTER_S = 2.0
 
 
+POSE_MATCH_MIN_IOU = 0.5
+
+
+def box_iou(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Pairwise IoU of boxes a [N, 4] and b [M, 4] given as x1, y1, x2, y2."""
+    a = np.asarray(a, dtype=float).reshape(-1, 4)
+    b = np.asarray(b, dtype=float).reshape(-1, 4)
+    x1 = np.maximum(a[:, None, 0], b[None, :, 0])
+    y1 = np.maximum(a[:, None, 1], b[None, :, 1])
+    x2 = np.minimum(a[:, None, 2], b[None, :, 2])
+    y2 = np.minimum(a[:, None, 3], b[None, :, 3])
+    inter = np.clip(x2 - x1, 0, None) * np.clip(y2 - y1, 0, None)
+    area_a = (a[:, 2] - a[:, 0]) * (a[:, 3] - a[:, 1])
+    area_b = (b[:, 2] - b[:, 0]) * (b[:, 3] - b[:, 1])
+    union = area_a[:, None] + area_b[None, :] - inter
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(union > 0, inter / union, 0.0)
+
+
+def match_pose_keypoints(
+    det_boxes: np.ndarray,
+    pose_boxes: np.ndarray,
+    pose_xy: np.ndarray,
+    pose_conf: Optional[np.ndarray],
+    person_mask: Optional[List[bool]] = None,
+    min_iou: float = POSE_MATCH_MIN_IOU,
+) -> Dict[int, List[List[float]]]:
+    """Pair pose results with detections by box overlap.
+
+    Returns {detection index: [[x, y, conf], ...]}. Each pose goes to at most
+    one detection and each detection gets at most one pose, best overlap
+    first; pairs below min_iou and detections outside person_mask get none.
+    """
+    if len(det_boxes) == 0 or len(pose_boxes) == 0:
+        return {}
+    iou = box_iou(det_boxes, pose_boxes)
+    if person_mask is not None:
+        iou[~np.asarray(person_mask, dtype=bool), :] = 0.0
+    if pose_conf is None:
+        pose_conf = np.ones(pose_xy.shape[:2])
+
+    matched: Dict[int, List[List[float]]] = {}
+    while iou.size and iou.max() >= min_iou:
+        d, p = np.unravel_index(np.argmax(iou), iou.shape)
+        matched[int(d)] = [
+            [float(pose_xy[p, j, 0]), float(pose_xy[p, j, 1]), float(pose_conf[p, j])]
+            for j in range(pose_xy.shape[1])
+        ]
+        iou[d, :] = 0.0
+        iou[:, p] = 0.0
+    return matched
+
+
 def resolve_device(device: str) -> str:
     """Resolve compute device: auto selects best available (cuda > mps > cpu)."""
     if device != "auto":
@@ -295,19 +348,20 @@ class VisionBridge:
             track_ids = det_results.boxes.id.cpu().numpy().astype(int)
             class_names = det_results.names
 
-            # Map keypoints by track_id (pose runs on full frame)
-            keypoints_by_track = {}
-            if pose_results.keypoints is not None and pose_results.boxes is not None:
-                pose_kpts = pose_results.keypoints.xyn.cpu().numpy()  # normalized [17, 2]
-                pose_conf = pose_results.keypoints.conf.cpu().numpy()  # [17]
-                pose_track_ids = pose_results.boxes.id.cpu().numpy().astype(int) if pose_results.boxes.id is not None else None
-
-                if pose_track_ids is not None:
-                    for i, tid in enumerate(pose_track_ids):
-                        kpts = []
-                        for j in range(17):
-                            kpts.append([float(pose_kpts[i, j, 0]), float(pose_kpts[i, j, 1]), float(pose_conf[i, j])])
-                        keypoints_by_track[tid] = kpts
+            # The pose model runs untracked, so its boxes carry no track ids.
+            # Pair each pose with the person detection it overlaps most.
+            keypoints_by_index = {}
+            if (pose_results.keypoints is not None and pose_results.boxes is not None
+                    and len(pose_results.boxes) > 0):
+                person_mask = [class_names[c] == "person" for c in class_ids]
+                keypoints_by_index = match_pose_keypoints(
+                    det_results.boxes.xyxyn.cpu().numpy(),
+                    pose_results.boxes.xyxyn.cpu().numpy(),
+                    pose_results.keypoints.xyn.cpu().numpy(),
+                    None if pose_results.keypoints.conf is None
+                    else pose_results.keypoints.conf.cpu().numpy(),
+                    person_mask=person_mask,
+                )
 
             for i in range(len(boxes)):
                 cx, cy, w, h = boxes[i]
@@ -323,7 +377,7 @@ class VisionBridge:
                 x2 = min(1.0, cx + w/2)
                 y2 = min(1.0, cy + h/2)
 
-                kpts = keypoints_by_track.get(track_id)
+                kpts = keypoints_by_index.get(i)
 
                 det = Detection(
                     present=True,
