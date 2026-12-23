@@ -201,7 +201,7 @@ tilt = 90 + (0.5 - cy) * 80;   // 80° vertical FOV (inverted Y)
 
 - [x] Real-time visualization dashboard
 - [x] Manual target lock via the web dashboard
-- [ ] Multi-target selection UI
+- [x] Multi-target selection UI (detection list in the dashboard: lock or unlock any tracked target)
 - [ ] Keypoint-based tracking (follow a specific body part)
 - [ ] PID controller for smoother physical movement (see [docs/pid-control.md](docs/pid-control.md))
 - [ ] Target loss/recovery simulation

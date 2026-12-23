@@ -28,8 +28,15 @@
         .section-title { font-size: 0.75rem; font-weight: 600; text-transform: uppercase; color: #94a3b8; margin-bottom: 0.5rem; }
         .card { background: #0f172a; border: 1px solid #334155; border-radius: 0.5rem; padding: 1rem; }
         .card-value { font-size: 1.25rem; font-weight: 700; color: #22d3ee; font-family: monospace; }
-        .detection-item { padding: 0.5rem; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; cursor: pointer; }
+        .detection-item { padding: 0.5rem; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
         .detection-item.selected { background: #1e40af; }
+        .detection-item.primary { border-left: 3px solid #22d3ee; }
+        .detection-item.lost { color: #fbbf24; }
+        .detection-item.empty { color: #94a3b8; justify-content: center; }
+        .det-name { font-weight: 600; }
+        .det-meta { font-size: 0.75rem; color: #94a3b8; font-family: monospace; white-space: nowrap; }
+        .det-badge { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; margin-left: 0.25rem; color: #22d3ee; }
+        .btn-small { padding: 0.25rem 0.6rem; font-size: 0.8rem; }
     </style>
 </head>
 <body>
@@ -84,18 +91,81 @@
             primaryId = state.primary_target ? state.primary_target.track_id : null;
             
             els.targetStatus.textContent = state.primary_target ? 'Tracking' : (isLocked ? 'Target lost' : 'No Target');
-            els.targetId.textContent = isLocked ? `Locked: #${state.locked_track_id}` : (primaryId ? `Auto: #${primaryId}` : 'No Target');
+            els.targetId.textContent = isLocked ? `Locked: #${state.locked_track_id}` : (primaryId !== null ? `Auto: #${primaryId}` : 'No Target');
             
-            els.btnLock.disabled = isLocked || !primaryId;
+            els.btnLock.disabled = isLocked || primaryId === null;
             els.btnUnlock.disabled = !isLocked;
 
-            // Render list
+            renderDetections(state.detections || [], primaryId, state.locked_track_id);
+        }
+
+        // Locked target first, then the auto-selected one, then by confidence.
+        function sortDetections(detections, primary, locked) {
+            const rank = d => d.track_id === locked ? 0 : (d.track_id === primary ? 1 : 2);
+            return detections.slice().sort((a, b) =>
+                rank(a) - rank(b) || b.confidence - a.confidence);
+        }
+
+        function span(className, text) {
+            const s = document.createElement('span');
+            s.className = className;
+            s.textContent = text;
+            return s;
+        }
+
+        function rowButton(text, cls, action) {
+            const b = document.createElement('button');
+            b.className = `btn btn-small ${cls}`;
+            b.textContent = text;
+            b.onclick = (event) => { event.stopPropagation(); return action(); };
+            return b;
+        }
+
+        // One row per detection, built with textContent so labels are never
+        // parsed as HTML. The locked row's button unlocks; every other row's
+        // button locks that track id.
+        function renderDetections(detections, primary, locked) {
             els.detectionList.innerHTML = '';
-            (state.detections || []).forEach(det => {
+            const isLocked = locked !== null && locked !== undefined;
+
+            if (isLocked && !detections.some(d => d.track_id === locked)) {
                 const li = document.createElement('li');
-                li.className = 'detection-item' + (det.track_id === state.locked_track_id ? ' selected' : '');
-                li.onclick = () => lockTargetById(det.track_id);
-                li.innerHTML = `<div>${det.label} #${det.track_id}</div><button class="btn btn-primary" onclick="event.stopPropagation(); lockTargetById(${det.track_id})">Lock</button>`;
+                li.className = 'detection-item selected lost';
+                const info = document.createElement('div');
+                info.appendChild(span('det-name', `#${locked}`));
+                info.appendChild(span('det-meta', ' locked, not in view'));
+                li.appendChild(info);
+                li.appendChild(rowButton('Unlock', 'btn-danger', unlockTarget));
+                els.detectionList.appendChild(li);
+            }
+
+            if (detections.length === 0 && !isLocked) {
+                const li = document.createElement('li');
+                li.className = 'detection-item empty';
+                li.textContent = 'No detections';
+                els.detectionList.appendChild(li);
+                return;
+            }
+
+            sortDetections(detections, primary, locked).forEach(det => {
+                const isThisLocked = isLocked && det.track_id === locked;
+                const isPrimary = det.track_id === primary;
+                const li = document.createElement('li');
+                li.className = 'detection-item' + (isThisLocked ? ' selected' : '') +
+                    (isPrimary ? ' primary' : '');
+
+                const info = document.createElement('div');
+                const name = span('det-name', `${det.label} #${det.track_id}`);
+                if (isThisLocked) name.appendChild(span('det-badge', 'Locked'));
+                else if (isPrimary) name.appendChild(span('det-badge', 'Auto'));
+                info.appendChild(name);
+                const confidence = Math.round((det.confidence || 0) * 100);
+                info.appendChild(span('det-meta', ` ${det.kind} · ${confidence}%`));
+                li.appendChild(info);
+
+                li.appendChild(isThisLocked
+                    ? rowButton('Unlock', 'btn-danger', unlockTarget)
+                    : rowButton('Lock', 'btn-primary', () => lockTargetById(det.track_id)));
                 els.detectionList.appendChild(li);
             });
         }
@@ -162,12 +232,16 @@
             }
         }
 
+        // Poll right after a lock change so the list updates without waiting
+        // for the next 500 ms tick.
         async function lockTargetById(id) {
             await fetch(`/target/${id}`, { method: 'POST' });
+            await pollState();
         }
 
         async function unlockTarget() {
             await fetch('/target', { method: 'DELETE' });
+            await pollState();
         }
 
         function toggleLock() {
