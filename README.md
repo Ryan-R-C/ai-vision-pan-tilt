@@ -1,5 +1,7 @@
 # AI Vision Pan/Tilt
 
+![AI Vision Pan/Tilt architecture: a camera feeds the computer (YOLO11n, YOLO11n-pose, ByteTrack, Flask), which sends normalized coordinates over HTTP/JSON to an ESP32 that drives two servos, an OLED display and status LEDs](docs/assets/cover.png)
+
 A computer vision project that tracks people and objects with YOLO + pose estimation + ByteTrack on a local computer, then serves normalized coordinates over HTTP/JSON to an ESP32 that drives a pan/tilt servo mechanism (simulated in [Wokwi](https://wokwi.com)).
 
 **Status:** working prototype for study. The Python vision bridge, its web dashboard and the ESP32 firmware (with a standalone demo mode) are in place; see the [roadmap](#roadmap) for what is still open.
