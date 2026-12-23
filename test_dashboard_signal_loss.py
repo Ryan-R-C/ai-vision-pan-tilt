@@ -32,11 +32,14 @@ global.document = {
 };
 // The <img> starts with whatever src the HTML gives it.
 page['camera-feed'] = Object.assign(el(), { src: process.argv[2] });
+global.location = { hostname: process.argv[3] };  // where the page was opened from
 global.setInterval = () => 0;  // polls are driven by hand below, 500 ms apart
 let clock = 1700000000000;
 Date.now = () => clock;
 let call = 0;
+const fetched = [];
 global.fetch = async (url) => {
+  fetched.push(String(url));
   const r = responses[Math.min(call++, responses.length - 1)];
   if (r === 'down') throw new TypeError('Failed to fetch');
   return { ok: r.status === 200, status: r.status, json: async () => r.body };
@@ -54,6 +57,8 @@ const steps = [];
       lockDisabled: page['btn-lock'].disabled,
       detections: page['detection-list'].children.length,
       targetId: page['target-id'].textContent,
+      videoText: page['video-empty'].textContent,
+      fetched: fetched.slice(),
     });
     if (call >= responses.length) break;
     clock += 500;
@@ -80,7 +85,7 @@ LIVE = live(1000.0)
 NO_SIGNAL = {"status": 503, "body": {"error": "Camera signal lost"}}
 
 
-def run_dashboard(responses):
+def run_dashboard(responses, hostname="localhost"):
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
@@ -89,7 +94,8 @@ def run_dashboard(responses):
     img = re.search(r'<img[^>]*id="camera-feed"[^>]*>', html).group(0)
     src = re.search(r'\ssrc="([^"]*)"', img)
     out = subprocess.run(
-        [node, "-e", HARNESS, json.dumps(responses), src.group(1) if src else ""],
+        [node, "-e", HARNESS, json.dumps(responses), src.group(1) if src else "",
+         hostname],
         input=script, capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)

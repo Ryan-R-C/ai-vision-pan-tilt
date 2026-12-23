@@ -105,6 +105,19 @@
         let online = false;
         let lastFrameTs = null;
 
+        // /video_feed answers 403 to any client but the server machine itself
+        // (same list as the route in vision_bridge.py; location.hostname puts
+        // an IPv6 address in brackets), and an <img> cannot tell a 403 from a
+        // dropped stream. So remote viewers are told why there is no video,
+        // and the page never requests it.
+        const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]', '::1'];
+        const videoIsRemote = !LOCAL_HOSTS.includes(location.hostname);
+        if (videoIsRemote) {
+            els.videoEmpty.textContent = 'Video is only available on the server machine';
+            els.videoEmpty.style.display = 'block';
+            els.cameraFeed.style.display = 'none';
+        }
+
         // /video_feed closes its stream once frames are older than 2 s, and a
         // closed MJPEG stream leaves the <img> frozen on its last frame. So the
         // page opens a fresh stream whenever the feed may have closed: when
@@ -112,6 +125,7 @@
         // 2 s (a drop that started and ended between two polls, or a
         // background tab whose timers the browser slowed down).
         function startVideo() {
+            if (videoIsRemote) return;
             els.videoEmpty.style.display = 'none';
             els.cameraFeed.style.display = 'block';
             els.cameraFeed.src = '/video_feed?t=' + Date.now();
