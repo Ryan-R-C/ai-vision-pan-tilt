@@ -10,6 +10,7 @@ ai-vision-pan-tilt/
 ├── dashboard/index.html  # Web dashboard served at /dashboard
 ├── sketch.ino            # ESP32 firmware (Arduino C++)
 ├── pid_controller.h      # PID controller used by the firmware
+├── target_loss.h         # Target loss/recovery logic used by the firmware
 ├── diagram.json          # Wokwi circuit (JSON)
 ├── libraries.txt         # Required Arduino libraries
 ├── requirements.txt      # Python dependencies

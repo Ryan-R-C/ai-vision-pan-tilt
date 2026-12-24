@@ -24,7 +24,7 @@ A computer vision project that tracks people and objects with YOLO + pose estima
 
 - **Vision bridge** (`vision_bridge.py`): Python 3.10+ (CI uses 3.10, `.python-version` pins 3.12), OpenCV, Ultralytics YOLO11 (PyTorch), Flask.
 - **Dashboard** (`dashboard/index.html`): a single static HTML page with inline JavaScript, served by the bridge. It polls `/state` and shows the MJPEG `/video_feed`.
-- **Firmware** (`sketch.ino`, `pid_controller.h`): Arduino C++ for the ESP32 with ESP32Servo, Adafruit SSD1306/GFX and ArduinoJson; circuit in `diagram.json`, libraries in `libraries.txt`. Each servo axis is driven by a PID controller ([docs/pid-control.md](docs/pid-control.md)).
+- **Firmware** (`sketch.ino`, `pid_controller.h`, `target_loss.h`): Arduino C++ for the ESP32 with ESP32Servo, Adafruit SSD1306/GFX and ArduinoJson; circuit in `diagram.json`, libraries in `libraries.txt`. Each servo axis is driven by a PID controller ([docs/pid-control.md](docs/pid-control.md)). When the target is lost the servos hold, then return to center ([target loss and recovery](docs/architecture.md#target-loss-and-recovery)).
 
 ## Quick start
 
@@ -81,8 +81,8 @@ With the bridge running, open <http://localhost:8000/dashboard>. It shows the li
 ### 4. ESP32 simulation (Wokwi)
 
 1. Open a new [Wokwi ESP32 project](https://wokwi.com/projects/new/esp32).
-2. Copy `sketch.ino`, `diagram.json` and `libraries.txt` into the project, and add `pid_controller.h` as a new file (the sketch does not compile without it).
-3. Keep `#define DEMO_MODE 1` for a standalone simulation.
+2. Copy `sketch.ino`, `diagram.json` and `libraries.txt` into the project, and add `pid_controller.h` and `target_loss.h` as new files (the sketch does not compile without them).
+3. Keep `#define DEMO_MODE 1` for a standalone simulation. With `#define DEMO_SIMULATE_LOSS 1` the synthetic target disappears for 9 s of every 20 s, so you can watch the hold and the return to center.
 4. Press **Play**: the servos follow a synthetic target moving in a figure-8.
 
 ### 5. Integration (real tracking → virtual ESP32)
@@ -106,7 +106,7 @@ pip install -r requirements.txt pytest
 pytest
 ```
 
-`test_dashboard_signal_loss.py` runs the dashboard's script in Node and is skipped when `node` is not installed. `test_pid_controller.py` compiles the firmware's PID controller with the host C++ compiler and is skipped when neither `g++` nor `c++` is installed. The firmware itself is compiled for the ESP32 by `.github/workflows/firmware.yml`. The validation checks also run without pytest:
+`test_dashboard_signal_loss.py` runs the dashboard's script in Node and is skipped when `node` is not installed. `test_pid_controller.py` compiles the firmware's PID controller with the host C++ compiler, and `test_target_loss.py` does the same for its target loss/recovery logic (`target_loss.h`); their compiled tests are skipped when neither `g++` nor `c++` is installed. The firmware itself is compiled for the ESP32 by `.github/workflows/firmware.yml`. The validation checks also run without pytest:
 
 ```bash
 python test_validation.py   # Expected: All tests passed! ✓
@@ -120,6 +120,7 @@ ai-vision-pan-tilt/
 ├── dashboard/index.html           # Web dashboard served at /dashboard
 ├── sketch.ino                     # ESP32 firmware
 ├── pid_controller.h               # PID controller used by the firmware
+├── target_loss.h                  # Target loss/recovery logic used by the firmware
 ├── diagram.json                   # Wokwi circuit
 ├── libraries.txt                  # Arduino libraries (Wokwi)
 ├── requirements.txt               # Python dependencies
@@ -128,6 +129,8 @@ ai-vision-pan-tilt/
 ├── test_validation.py             # Quick logic checks (coordinates, JSON, smoothing, limits)
 ├── test_pid_controller.py         # PID controller tests (pytest + g++)
 ├── test_pid_controller.cpp        # Host harness for the PID tests
+├── test_target_loss.py            # Target loss/recovery tests (pytest + g++)
+├── test_target_loss.cpp           # Host harness for the target loss tests
 ├── PYTHON_SETUP.md                # Python environment notes
 ├── STUDY_NOTES.md                 # Study notes and getting started
 ├── .github/workflows/             # CI: tests.yml, firmware.yml, lint.yml
@@ -170,6 +173,12 @@ Key defines in `sketch.ino`:
 #define PID_KD 0.1            // (deg/s) per (deg/s) of angle change
 #define PID_MAX_SPEED 120.0   // Servo speed limit (deg/s)
 #define PID_MAX_DT 0.1        // Longest PID time step (s)
+#define LOST_AFTER_MS 2000    // Target lost after this long without a sample (ms)
+#define LOST_HOLD_MS 3000     // Then hold the last angle this long (ms)
+#define RETURN_SPEED 30.0     // Then return to center at this speed (deg/s)
+#define DEMO_SIMULATE_LOSS 1  // Demo: hide the target DEMO_LOSS_MS of every DEMO_CYCLE_MS
+#define DEMO_CYCLE_MS 20000   // Demo loss cycle (ms)
+#define DEMO_LOSS_MS 9000     // Demo target missing per cycle (ms)
 #define SMOOTHING_FACTOR 0.15 // USE_PID 0: interpolation (lower = smoother)
 #define DEADZONE 0.5          // USE_PID 0: ignore tiny movements
 #define POLL_INTERVAL 100     // HTTP poll interval (ms)
@@ -213,7 +222,7 @@ tilt = 90 + (0.5 - cy) * 80;   // 80° vertical FOV (inverted Y)
 - [x] Multi-target selection UI (detection list in the dashboard: lock or unlock any tracked target)
 - [ ] Keypoint-based tracking (follow a specific body part)
 - [x] PID controller for smoother physical movement (see [docs/pid-control.md](docs/pid-control.md))
-- [ ] Target loss/recovery simulation
+- [x] Target loss/recovery simulation (hold, then return to center; simulated in demo mode, see [docs/architecture.md](docs/architecture.md#target-loss-and-recovery))
 - [ ] Calibration routine for physical hardware (see [docs/calibration.md](docs/calibration.md))
 
 ## Documentation

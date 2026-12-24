@@ -61,10 +61,16 @@ The firmware calls it:
 
 - in `setup()`, before the first loop;
 - whenever `tracking.present` changes (a target appears or is lost), so a
-  stale integral from the previous target is not applied to the next one.
+  stale integral from the previous target is not applied to the next one;
+- for one axis, when its return-to-center ramp arrives at center (below).
 
-While no target is present the target angle stays where it was, so the
-servos hold their position.
+When the target is lost (no sample with a target for `LOST_AFTER_MS`) the
+target angle first stays where it was, so the servos hold their position for
+`LOST_HOLD_MS`; then it ramps back to center at `RETURN_SPEED` and the PID
+follows the ramp. The reset when the ramp arrives drops the integral built up
+while following it, which would otherwise push the servo about 1° past the
+center and let it creep back for several seconds. See
+[architecture.md](architecture.md#target-loss-and-recovery).
 
 ## Time step
 

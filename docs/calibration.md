@@ -146,6 +146,39 @@ default). Its gains and speed limit are `PID_KP`, `PID_KI`, `PID_KD` and
 simulation; on real servos, start from them and follow the tuning steps in
 [pid-control.md](pid-control.md).
 
+## Step 9: Target Loss/Recovery
+
+When the target disappears the firmware tracks for `LOST_AFTER_MS`, holds
+the last angle for `LOST_HOLD_MS`, then returns to center at `RETURN_SPEED`
+(the phases are described in [architecture.md](architecture.md#target-loss-and-recovery)):
+
+```cpp
+#define LOST_AFTER_MS 2000  // ms without a target before it counts as lost
+#define LOST_HOLD_MS 3000   // ms to hold the last angle once lost
+#define RETURN_SPEED 30.0   // deg/s, speed of the return to center
+```
+
+- Raise `LOST_AFTER_MS` if the target is declared lost during short
+  occlusions or detection dropouts; lower it if the servos keep following a
+  target that is gone. It should stay well above `POLL_INTERVAL`.
+- `LOST_HOLD_MS` is how long the camera keeps looking where the target left,
+  which helps when people step briefly out of view.
+- The ramp advances by `RETURN_SPEED * dt`, with `dt` capped at `PID_MAX_DT`
+  (0.1 s). While HTTP polls block (bridge down, up to `HTTP_TIMEOUT` each),
+  the real return is slower than `RETURN_SPEED`; the phase timing itself is
+  unaffected.
+- Lower `RETURN_SPEED` for a gentler return on real hardware (heavy camera,
+  weak servos); it must stay below `PID_MAX_SPEED`.
+
+To preview the timing in Wokwi, keep `DEMO_MODE 1` and `DEMO_SIMULATE_LOSS 1`:
+the synthetic target disappears for the last `DEMO_LOSS_MS` of every
+`DEMO_CYCLE_MS`. Keep `DEMO_LOSS_MS` longer than
+`LOST_AFTER_MS + LOST_HOLD_MS` plus the full return time
+(`(PAN_MAX - PAN_CENTER) / RETURN_SPEED` seconds), so every phase shows;
+`test_target_loss.py` checks this. Watch the LEDs, the OLED and the `[LOSS]`
+lines in the serial monitor. Set `DEMO_SIMULATE_LOSS 0` for an uninterrupted
+figure-8.
+
 ## Calibration Checklist
 
 - [ ] Servo center positions verified
@@ -153,7 +186,7 @@ simulation; on real servos, start from them and follow the tuning steps in
 - [ ] Servo angle limits safe (no binding)
 - [ ] PID gains (or smoothing factor, with `USE_PID 0`) appropriate
 - [ ] Deadzone eliminates jitter
-- [ ] Target loss/recovery timing acceptable
+- [ ] Target loss/recovery timing acceptable (Step 9)
 
 ## Troubleshooting
 

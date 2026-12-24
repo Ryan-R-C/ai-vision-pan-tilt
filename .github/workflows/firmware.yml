@@ -1,12 +1,12 @@
 name: Firmware Build
-# Compiles sketch.ino, with the local headers it includes (pid_controller.h),
-# for the ESP32 board used in diagram.json, so a change that breaks the
-# firmware is caught before it reaches Wokwi or hardware.
+# Compiles sketch.ino, with the local headers it includes (pid_controller.h,
+# target_loss.h), for the ESP32 board used in diagram.json, so a change that
+# breaks the firmware is caught before it reaches Wokwi or hardware.
 on:
   push:
-    paths: ['sketch.ino', 'pid_controller.h', 'libraries.txt', '.github/workflows/firmware.yml']
+    paths: ['sketch.ino', 'pid_controller.h', 'target_loss.h', 'libraries.txt', '.github/workflows/firmware.yml']
   pull_request:
-    paths: ['sketch.ino', 'pid_controller.h', 'libraries.txt', '.github/workflows/firmware.yml']
+    paths: ['sketch.ino', 'pid_controller.h', 'target_loss.h', 'libraries.txt', '.github/workflows/firmware.yml']
 jobs:
   compile:
     runs-on: ubuntu-latest
@@ -36,5 +36,5 @@ jobs:
         run: |
           # arduino-cli needs the sketch in a folder with the same name.
           mkdir -p build/sketch
-          cp sketch.ino pid_controller.h build/sketch/
+          cp sketch.ino pid_controller.h target_loss.h build/sketch/
           arduino-cli compile --fqbn esp32:esp32:esp32 --warnings default build/sketch
