@@ -14,6 +14,7 @@ Returns current tracking state as JSON.
   "frame_height": 480,
   "fps": 24.5,
   "locked_track_id": null,
+  "aim_part": "body",
   "detections": [
     {
       "present": true,
@@ -40,7 +41,8 @@ Returns current tracking state as JSON.
     "cx": 0.73,
     "cy": 0.42,
     "keypoints": [[...]],
-    "bbox": [0.68, 0.37, 0.78, 0.47]
+    "bbox": [0.68, 0.37, 0.78, 0.47],
+    "aim": "body"
   }
 }
 ```
@@ -54,8 +56,11 @@ Returns current tracking state as JSON.
 | `frame_height` | int | Image height in pixels |
 | `fps` | float | Current processing FPS |
 | `locked_track_id` | int/null | Track ID manually locked with `POST /target/{track_id}`; `null` when selection is automatic. The lock stays until `DELETE /target`, even if that ID leaves the frame (then `primary_target` is `null`) |
+| `aim_part` | string | Body part chosen with `PUT /aim/{part}` or `--aim` (`body`, `head`, `shoulders`, `hips`, `hands`); present even when `primary_target` is `null` |
 | `detections` | array | All tracked objects |
-| `primary_target` | object/null | Currently selected tracking target |
+| `primary_target` | object/null | Currently selected tracking target, a Detection Object with its aim point applied (see below) |
+
+`primary_target.cx` / `cy` are the **aim point**: the point on the target that the servos should point at, worked out from its pose keypoints for the chosen `aim_part` (see `GET /aim`). `primary_target` also has an extra field `aim` (string) naming the part actually used; it is `body` when the chosen part is `body` or when the aim fell back to the box center. `detections[].cx` / `cy` are always box centers. Both changes only add or reinterpret fields, so a client that reads `cx` / `cy` (like `sketch.ino`) needs no change.
 
 ### Detection Object Fields
 
@@ -106,7 +111,7 @@ curl -s http://localhost:8000/video_feed --output - | head -c 200
 
 ## GET /dashboard
 
-Web dashboard (HTML page): live video, detection list, target lock and unlock. It polls `/state` and uses `/video_feed`, `POST /target/{track_id}` and `DELETE /target`.
+Web dashboard (HTML page): live video, detection list, target lock and unlock. It polls `/state` and uses `/video_feed`, `POST /target/{track_id}`, `DELETE /target` and `PUT /aim/{part}` (the "Aim at" selector).
 
 Opened from another machine on the network, the page loads and the state, list and lock buttons work, but the video does not (see `/video_feed`).
 
@@ -122,7 +127,7 @@ Files in `dashboard/` are also served as static files under `/dashboard_static/<
 
 Lock tracking onto a specific object by track ID. The lock holds until `DELETE /target`.
 
-`POST /target/{track_id}` and `DELETE /target` have no authentication, and the server listens on `0.0.0.0` by default (`--host`), so any device that can reach the port can change the target. Only `/video_feed` is restricted to localhost. Use `--host 127.0.0.1` to keep the whole API local.
+`POST /target/{track_id}`, `DELETE /target` and `PUT /aim/{part}` have no authentication, and the server listens on `0.0.0.0` by default (`--host`), so any device that can reach the port can change the target or the aim part. Only `/video_feed` is restricted to localhost. Use `--host 127.0.0.1` to keep the whole API local.
 
 ### Example
 ```bash
@@ -152,6 +157,76 @@ curl -X DELETE http://localhost:8000/target
 ```json
 {
   "locked": false
+}
+```
+
+---
+
+## GET /aim
+
+The body part `primary_target` aims at, and the parts that can be chosen.
+
+### Example
+```bash
+curl http://localhost:8000/aim
+```
+
+### Response
+```json
+{
+  "aim_part": "body",
+  "parts": ["body", "head", "shoulders", "hips", "hands"]
+}
+```
+
+### How the aim point is computed
+
+Each part maps to COCO pose keypoints (indices into `keypoints`):
+
+| Part | Keypoints |
+|------|-----------|
+| `body` | none: the bounding-box center (default; the behaviour before aim parts existed) |
+| `head` | 0-4: nose, left/right eye, left/right ear |
+| `shoulders` | 5, 6: left/right shoulder |
+| `hips` | 11, 12: left/right hip |
+| `hands` | 9, 10: left/right wrist (both hands averaged) |
+
+Only keypoints with confidence `c >= 0.5` (`AIM_MIN_KEYPOINT_CONF`) are used. The aim point is their confidence-weighted mean, clamped to 0.0-1.0:
+
+```
+cx = Σ(c_i · x_i) / Σ c_i        cy = Σ(c_i · y_i) / Σ c_i
+```
+
+If the part is `body`, the target has no keypoints (`keypoints` is `null`, e.g. a non-person or no matched pose), or none of the part's keypoints reaches 0.5, the aim falls back to the box center and `primary_target.aim` is `body`. Keypoints with a non-finite value are skipped.
+
+The choice is made per frame, with no hysteresis: when a part's keypoint confidence hovers around 0.5, the aim can switch between the part and the box center from one frame to the next (for `head` on a standing person, a jump of roughly a third of the frame height in `cy`). The PID smooths the motion but follows the jumps; if that jitter shows, use `body` or a part that stays visible.
+
+---
+
+## PUT /aim/{part}
+
+Choose the body part to aim at; `part` is one of the names listed by `GET /aim`. The setting applies to the next `/state` answer and lasts until changed or the bridge restarts (the start value comes from `--aim`, default `body`).
+
+Like the target lock, `PUT /aim/{part}` has no authentication (see `POST /target/{track_id}`).
+
+### Example
+```bash
+curl -X PUT http://localhost:8000/aim/head
+```
+
+### Response
+```json
+{
+  "aim_part": "head"
+}
+```
+
+An unknown part answers `400` and leaves the setting unchanged:
+
+```json
+{
+  "error": "Unknown aim part",
+  "parts": ["body", "head", "shoulders", "hips", "hands"]
 }
 ```
 
@@ -195,6 +270,8 @@ curl http://localhost:8000/
     "video_feed": "GET /video_feed",
     "lock_target": "POST /target/<track_id>",
     "unlock_target": "DELETE /target",
+    "aim": "GET /aim",
+    "set_aim": "PUT /aim/<part>",
     "health": "GET /health",
     "dashboard": "GET /dashboard"
   }
@@ -208,7 +285,7 @@ curl http://localhost:8000/
 The ESP32 expects `primary_target` from `/state`:
 
 ```cpp
-// Pseudocode for ESP32 HTTP parsing
+// Pseudocode for ESP32 HTTP parsing (cx/cy are the aim point, see GET /aim)
 JsonObject target = json["primary_target"];
 if (target["present"].as<bool>()) {
     float cx = target["cx"].as<float>();
@@ -226,8 +303,9 @@ if (target["present"].as<bool>()) {
 | Code | Meaning | When |
 |------|---------|------|
 | 200 | OK | Request successful |
+| 400 | Bad Request | `PUT /aim/{part}` with an unknown part |
 | 403 | Forbidden | `/video_feed` requested from another machine |
 | 503 | Service Unavailable | `/state` with no frame yet (startup) or camera signal lost (last frame older than 2 s) |
 | 404 | Not Found | Invalid endpoint, or a non-integer `track_id` in `POST /target/{track_id}` |
-| 405 | Method Not Allowed | Wrong method for an endpoint (e.g. `GET /target`) |
+| 405 | Method Not Allowed | Wrong method for an endpoint (e.g. `GET /target`, `POST /aim/{part}`) |
 | 500 | Internal Server Error | Unhandled server error |

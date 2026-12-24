@@ -16,6 +16,8 @@ AI Vision Pan/Tilt: a Python "vision bridge" runs YOLO11 detection + pose estima
 - `test_vision_bridge.py` - Flask API tests (no models loaded; uses dummy model paths).
 - `test_dashboard_signal_loss.py` - runs the dashboard's inline script in Node against a scripted `/state`; skipped when `node` is missing.
 - `test_dashboard_targets.py` - same Node approach for the dashboard's multi-target list (row content, order, lock/unlock buttons).
+- `test_dashboard_aim.py` - same Node approach for the dashboard's "Aim at" selector (`PUT /aim/<part>`).
+- `test_aim_point.py` - `aim_point()`: the aim point from pose keypoints (part to keypoints, confidence threshold, fallback to the box center).
 - `test_validation.py` - quick logic checks (coordinate conversion, JSON shape, smoothing, servo limits); also runnable as a script.
 - `test_pid_controller.py` + `test_pid_controller.cpp` - compiles `pid_controller.h` with the host C++ compiler and runs it against a simulated servo axis, using the gains from `sketch.ino`; skipped when neither `g++` nor `c++` is installed.
 - `test_target_loss.py` + `test_target_loss.cpp` - same approach for `target_loss.h` (phase timing, millis() wrap, return to center in closed loop with the PID), using the defines from `sketch.ino`; the compiled tests are skipped without `g++`/`c++`, the wiring checks always run.
@@ -39,7 +41,7 @@ python test_validation.py                 # prints "All tests passed! ✓"
 
 # Run the bridge and dashboard (needs a camera, video file or RTSP URL)
 python vision_bridge.py --source 0        # or --source video.mp4 / rtsp://...
-python vision_bridge.py --help            # all options (--model-det, --model-pose, --conf, --iou, --device, --host, --port)
+python vision_bridge.py --help            # all options (--model-det, --model-pose, --conf, --iou, --device, --host, --port, --aim)
 # then open http://localhost:8000/dashboard ; JSON at http://localhost:8000/state
 
 # Study guide

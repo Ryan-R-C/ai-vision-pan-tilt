@@ -82,6 +82,8 @@ python docs/study-guide.py
 | `/video_feed` | GET | MJPEG video stream (localhost only) |
 | `/target/<id>` | POST | Lock onto a specific target |
 | `/target` | DELETE | Release the lock |
+| `/aim` | GET | Current aim part |
+| `/aim/<part>` | PUT | Aim at body, head, shoulders, hips or hands |
 | `/health` | GET | Health check |
 | `/dashboard` | GET | Web dashboard |
 
@@ -90,6 +92,12 @@ python docs/study-guide.py
 ### Send a manual lock command
 ```bash
 curl -X POST http://localhost:8000/target/1
+```
+
+### Aim at a body part
+`primary_target.cx`/`cy` is the box center by default. Start the bridge with `--aim head` (or `shoulders`, `hips`, `hands`), use the dashboard's "Aim at" selector, or call `PUT /aim/<part>`, and the bridge aims at the confidence-weighted mean of that part's pose keypoints instead (only keypoints with confidence >= 0.5). If none qualifies, e.g. the head is turned away or the target is not a person, it falls back to the box center and `primary_target.aim` says `body`.
+```bash
+curl -X PUT http://localhost:8000/aim/head
 ```
 
 ### Pretty-print the JSON for inspection
