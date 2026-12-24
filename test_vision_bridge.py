@@ -94,3 +94,82 @@ def test_video_feed_is_refused_to_remote_clients(bridge):
     client = bridge.app.test_client()
     resp = client.get("/video_feed", environ_base={"REMOTE_ADDR": "203.0.113.7"})
     assert resp.status_code == 403
+
+
+def head_keypoints():
+    """Nose and eyes confident at (0.4..0.5, 0.2); every other point unsure."""
+    k = [[0.9, 0.9, 0.0] for _ in range(17)]
+    k[0], k[1], k[2] = [0.4, 0.2, 0.9], [0.5, 0.2, 0.9], [0.5, 0.2, 0.9]
+    return k
+
+
+def test_aim_defaults_to_body(bridge):
+    body = bridge.app.test_client().get("/aim").json
+    assert body["aim_part"] == "body"
+    assert body["parts"] == ["body", "head", "shoulders", "hips", "hands"]
+
+
+def test_put_aim_changes_part(bridge):
+    client = bridge.app.test_client()
+    resp = client.put("/aim/hips")
+    assert resp.status_code == 200
+    assert resp.json == {"aim_part": "hips"}
+    assert client.get("/aim").json["aim_part"] == "hips"
+
+
+def test_put_unknown_aim_is_400_and_keeps_setting(bridge):
+    client = bridge.app.test_client()
+    client.put("/aim/head")
+    resp = client.put("/aim/elbow")
+    assert resp.status_code == 400
+    assert resp.json["error"] == "Unknown aim part"
+    assert "head" in resp.json["parts"]
+    assert client.get("/aim").json["aim_part"] == "head"
+
+
+def test_post_aim_is_405(bridge):
+    assert bridge.app.test_client().post("/aim/head").status_code == 405
+
+
+def test_state_primary_target_uses_aim_point(bridge):
+    client = bridge.app.test_client()
+    client.put("/aim/head")
+    d = Detection(True, "person", "person", 0.9, 3, 0.5, 0.6, keypoints=head_keypoints())
+    set_state(bridge, [d])
+    body = client.get("/state").json
+    assert body["aim_part"] == "head"
+    target = body["primary_target"]
+    assert target["aim"] == "head"
+    assert target["cx"] == pytest.approx(1.4 / 3)
+    assert target["cy"] == pytest.approx(0.2)
+    # The detection list keeps box centers, and the stored state stays raw.
+    assert body["detections"][0]["cx"] == 0.5
+    assert body["detections"][0]["cy"] == 0.6
+    assert bridge._current_state.primary_target.cx == 0.5
+
+
+def test_state_aim_falls_back_to_body_without_keypoints(bridge):
+    client = bridge.app.test_client()
+    client.put("/aim/head")
+    set_state(bridge, [person(2, 0.9)])
+    target = client.get("/state").json["primary_target"]
+    assert target["aim"] == "body"
+    assert (target["cx"], target["cy"]) == (0.5, 0.5)
+
+
+def test_state_has_aim_part_without_primary_target(bridge):
+    set_state(bridge, [])
+    body = bridge.app.test_client().get("/state").json
+    assert body["primary_target"] is None
+    assert body["aim_part"] == "body"
+
+
+def test_bridge_takes_aim_part_from_constructor():
+    b = VisionBridge(model_det="none.pt", model_pose="none.pt", aim_part="hands")
+    assert b.app.test_client().get("/aim").json["aim_part"] == "hands"
+
+
+def test_root_lists_aim_endpoints(bridge):
+    endpoints = bridge.app.test_client().get("/").json["endpoints"]
+    assert endpoints["aim"] == "GET /aim"
+    assert endpoints["set_aim"] == "PUT /aim/<part>"

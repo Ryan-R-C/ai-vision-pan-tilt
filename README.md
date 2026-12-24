@@ -56,7 +56,12 @@ python vision_bridge.py --source video.mp4
 
 # RTSP stream
 python vision_bridge.py --source rtsp://user:pass@ip:554/stream
+
+# Aim at the head instead of the box center (also: shoulders, hips, hands)
+python vision_bridge.py --source 0 --aim head
 ```
+
+`--aim` picks the body part the servos follow: `primary_target.cx`/`cy` in `/state` become the confidence-weighted mean of that part's pose keypoints, with a fallback to the box center when they are missing or unsure (details in [docs/api.md](docs/api.md#get-aim)).
 
 On first run Ultralytics downloads the `yolo11n.pt` and `yolo11n-pose.pt` weights (they are git-ignored).
 
@@ -69,6 +74,8 @@ The server listens on `http://localhost:8000`:
 | `/video_feed` | GET | MJPEG stream of the annotated frames (localhost only, otherwise `403`) |
 | `/target/<track_id>` | POST | Lock onto a specific track ID |
 | `/target` | DELETE | Release the lock (back to automatic selection) |
+| `/aim` | GET | Current aim part and the parts that can be chosen |
+| `/aim/<part>` | PUT | Aim at `body`, `head`, `shoulders`, `hips` or `hands` (`400` for anything else) |
 | `/health` | GET | Health check |
 | `/dashboard` | GET | Web dashboard |
 
@@ -76,7 +83,7 @@ Full reference: [docs/api.md](docs/api.md).
 
 ### 3. Open the dashboard
 
-With the bridge running, open <http://localhost:8000/dashboard>. It shows the live video, the detections and the primary target, and lets you lock or release a target. When the camera signal drops it clears the stale view and reopens the video stream once frames come back.
+With the bridge running, open <http://localhost:8000/dashboard>. It shows the live video, the detections and the primary target, and lets you lock or release a target. Its "Aim at" selector switches the aim part (`PUT /aim/<part>`), and the target card shows the part in use. When the camera signal drops it clears the stale view and reopens the video stream once frames come back.
 
 ### 4. ESP32 simulation (Wokwi)
 
@@ -126,6 +133,8 @@ ai-vision-pan-tilt/
 ├── requirements.txt               # Python dependencies
 ├── test_vision_bridge.py          # Flask API tests (pytest)
 ├── test_dashboard_signal_loss.py  # Dashboard signal-loss tests (pytest + Node)
+├── test_dashboard_aim.py          # Dashboard aim selector tests (pytest + Node)
+├── test_aim_point.py              # Aim point from pose keypoints (pytest)
 ├── test_validation.py             # Quick logic checks (coordinates, JSON, smoothing, limits)
 ├── test_pid_controller.py         # PID controller tests (pytest + g++)
 ├── test_pid_controller.cpp        # Host harness for the PID tests
@@ -220,7 +229,7 @@ tilt = 90 + (0.5 - cy) * 80;   // 80° vertical FOV (inverted Y)
 - [x] Real-time visualization dashboard
 - [x] Manual target lock via the web dashboard
 - [x] Multi-target selection UI (detection list in the dashboard: lock or unlock any tracked target)
-- [ ] Keypoint-based tracking (follow a specific body part)
+- [x] Keypoint-based tracking (follow a specific body part: `--aim` or the dashboard's "Aim at" selector)
 - [x] PID controller for smoother physical movement (see [docs/pid-control.md](docs/pid-control.md))
 - [x] Target loss/recovery simulation (hold, then return to center; simulated in demo mode, see [docs/architecture.md](docs/architecture.md#target-loss-and-recovery))
 - [ ] Calibration routine for physical hardware (see [docs/calibration.md](docs/calibration.md))

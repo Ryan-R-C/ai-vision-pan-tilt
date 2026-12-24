@@ -33,10 +33,14 @@ Frame Capture → YOLO11n Detection → ByteTrack Tracking → YOLO11n-pose → 
 - `bbox` = [x1, y1, x2, y2] corners
 - `keypoints` = 17x [x, y, confidence]
 
+**Aim Point**
+- `primary_target.cx, cy` in `/state` is the aim point, not always the box center: for the chosen part (`--aim` or `PUT /aim/{part}`: `body`, `head`, `shoulders`, `hips`, `hands`) it is the confidence-weighted mean of that part's keypoints with confidence >= 0.5, falling back to the box center (`aim: "body"`) when there are none. `aim_point()` applies it when `/state` is served, so the stored frame state and `detections[]` stay raw box centers, and the firmware needs no change. See [api.md](api.md#get-aim).
+
 ### HTTP API (Flask)
 - **GET /state** - Current frame state with all detections + primary target
 - **POST /target/<id>** - Lock onto specific track_id
 - **DELETE /target** - Release lock, return to auto-selection
+- **GET /aim**, **PUT /aim/<part>** - Read or choose the body part to aim at
 - **GET /health** - Liveness probe
 - **GET /** - API info
 
