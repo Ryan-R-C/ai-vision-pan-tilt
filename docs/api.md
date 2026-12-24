@@ -112,7 +112,7 @@ curl -s http://localhost:8000/video_feed --output - | head -c 200
 
 ## GET /dashboard
 
-Web dashboard (HTML page): live video, detection list, target lock and unlock. It polls `/state` and uses `/video_feed`, `POST /target/{track_id}`, `DELETE /target` and `PUT /aim/{part}` (the "Aim at" selector).
+Web dashboard (HTML page): live video, detection list, target lock and unlock. It polls `/state` and uses `/video_feed`, `POST /target/{track_id}`, `DELETE /target` and `PUT /aim/{part}` (the "Aim at" selector). At load it also reads `GET /aim` once, so the selector shows the part in use even while `/state` answers `503` (before the first frame or during camera signal loss); after that the selector follows `aim_part` from `/state`.
 
 Opened from another machine on the network, the page loads and the state, list and lock buttons work, but the video does not (see `/video_feed`).
 
