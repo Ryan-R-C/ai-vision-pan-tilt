@@ -13,13 +13,14 @@ Usage:
 """
 
 import argparse
+import math
 import time
 import signal
 import sys
 import os
 from threading import Thread, Lock
 from dataclasses import dataclass, asdict
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Tuple
 from flask import Flask, jsonify, Response, send_from_directory, request
 import cv2
 import numpy as np
@@ -84,6 +85,18 @@ def match_pose_keypoints(
     return matched
 
 
+AIM_MIN_KEYPOINT_CONF = 0.5
+# Body part the servos aim at -> COCO keypoint indices averaged for it.
+# "body" is the bounding-box center.
+AIM_PARTS = {
+    "body": (),
+    "head": (0, 1, 2, 3, 4),      # nose, eyes, ears
+    "shoulders": (5, 6),
+    "hips": (11, 12),
+    "hands": (9, 10),             # wrists
+}
+
+
 def resolve_device(device: str) -> str:
     """Resolve compute device: auto selects best available (cuda > mps > cpu)."""
     if device != "auto":
@@ -107,6 +120,38 @@ class Detection:
     cy: float  # 0.0 - 1.0 (normalized by image height)
     keypoints: Optional[List[List[float]]] = None  # 17 points [x, y, conf]
     bbox: Optional[List[float]] = None  # [x1, y1, x2, y2] normalized
+
+
+def aim_point(det: Detection, part: str,
+              min_conf: float = AIM_MIN_KEYPOINT_CONF) -> Tuple[float, float, str]:
+    """Point to aim at on a detection: (cx, cy, part actually used).
+
+    The confidence-weighted mean of the part's keypoints whose confidence is
+    at least min_conf, clamped to [0, 1]. Falls back to the box center
+    (part "body") when the part is "body", the detection has no keypoints,
+    or none of the part's keypoints is confident enough.
+    """
+    if part not in AIM_PARTS:
+        raise ValueError(f"Unknown aim part: {part!r}")
+    kpts = det.keypoints
+    if part == "body" or kpts is None:
+        return det.cx, det.cy, "body"
+    used = [kpts[i] for i in AIM_PARTS[part]
+            if i < len(kpts) and _finite_keypoint(kpts[i]) and kpts[i][2] >= min_conf]
+    total = sum(k[2] for k in used)
+    if not used or total <= 0:
+        return det.cx, det.cy, "body"
+    cx = sum(k[0] * k[2] for k in used) / total
+    cy = sum(k[1] * k[2] for k in used) / total
+    return min(1.0, max(0.0, float(cx))), min(1.0, max(0.0, float(cy))), part
+
+
+def _finite_keypoint(kp) -> bool:
+    """A keypoint [x, y, conf] whose three values are finite numbers."""
+    try:
+        return all(math.isfinite(float(v)) for v in kp[:3]) and len(kp) >= 3
+    except (TypeError, ValueError):
+        return False
 
 
 @dataclass
@@ -133,7 +178,10 @@ class VisionBridge:
         device: str = "auto",
         host: str = "0.0.0.0",
         port: int = 8000,
+        aim_part: str = "body",
     ):
+        if aim_part not in AIM_PARTS:
+            raise ValueError(f"Unknown aim part: {aim_part!r}")
         self.source = source
         self.model_det_path = model_det
         self.model_pose_path = model_pose
@@ -158,6 +206,7 @@ class VisionBridge:
         self._latest_jpeg: Optional[bytes] = None
         self._running = False
         self._target_track_id: Optional[int] = None  # Manual lock-on
+        self._aim_part = aim_part  # Body part primary_target aims at
         self._reconnect_delay = RECONNECT_DELAY_S
 
         # FPS
@@ -214,6 +263,19 @@ class VisionBridge:
                 self._target_track_id = None
                 return jsonify({"locked": False})
 
+        @self.app.route("/aim")
+        def get_aim():
+            with self._state_lock:
+                return jsonify({"aim_part": self._aim_part, "parts": list(AIM_PARTS)})
+
+        @self.app.route("/aim/<part>", methods=["PUT"])
+        def set_aim(part):
+            if part not in AIM_PARTS:
+                return jsonify({"error": "Unknown aim part", "parts": list(AIM_PARTS)}), 400
+            with self._state_lock:
+                self._aim_part = part
+                return jsonify({"aim_part": part})
+
         @self.app.route("/health")
         def health():
             return jsonify({"status": "ok", "running": self._running})
@@ -228,6 +290,8 @@ class VisionBridge:
                     "video_feed": "GET /video_feed",
                     "lock_target": "POST /target/<track_id>",
                     "unlock_target": "DELETE /target",
+                    "aim": "GET /aim",
+                    "set_aim": "PUT /aim/<part>",
                     "health": "GET /health",
                     "dashboard": "GET /dashboard",
                 }
@@ -241,14 +305,21 @@ class VisionBridge:
             )
 
     def _state_to_dict(self, state: FrameState) -> Dict[str, Any]:
+        # The stored state stays raw; the aim point is applied per response.
+        primary = None
+        if state.primary_target is not None:
+            primary = asdict(state.primary_target)
+            primary["cx"], primary["cy"], primary["aim"] = aim_point(
+                state.primary_target, self._aim_part)
         return {
             "timestamp": state.timestamp,
             "frame_width": state.frame_width,
             "frame_height": state.frame_height,
             "fps": round(state.fps, 1),
             "locked_track_id": self._target_track_id,
+            "aim_part": self._aim_part,
             "detections": [asdict(d) for d in state.detections],
-            "primary_target": asdict(state.primary_target) if state.primary_target else None,
+            "primary_target": primary,
         }
 
     def load_models(self):
@@ -530,6 +601,8 @@ def parse_args():
     parser.add_argument("--device", default="auto", help="Device: auto, cpu, cuda, mps")
     parser.add_argument("--host", default="0.0.0.0", help="HTTP server host")
     parser.add_argument("--port", type=int, default=8000, help="HTTP server port")
+    parser.add_argument("--aim", choices=list(AIM_PARTS), default="body",
+                        help="Body part to aim at (pose keypoints; falls back to the box center)")
     return parser.parse_args()
 
 
@@ -550,6 +623,7 @@ def main():
         device=args.device,
         host=args.host,
         port=args.port,
+        aim_part=args.aim,
     )
 
     # Signal handling

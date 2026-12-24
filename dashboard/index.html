@@ -37,6 +37,7 @@
         .det-meta { font-size: 0.75rem; color: #94a3b8; font-family: monospace; white-space: nowrap; }
         .det-badge { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; margin-left: 0.25rem; color: #22d3ee; }
         .btn-small { padding: 0.25rem 0.6rem; font-size: 0.8rem; }
+        .aim-select { width: 100%; padding: 0.4rem; background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 0.375rem; }
     </style>
 </head>
 <body>
@@ -64,6 +65,16 @@
                 </div>
             </div>
             <div class="section">
+                <label class="section-title" for="aim-part">Aim at</label>
+                <select id="aim-part" class="aim-select" onchange="setAim(this.value)">
+                    <option value="body">Body (box center)</option>
+                    <option value="head">Head</option>
+                    <option value="shoulders">Shoulders</option>
+                    <option value="hips">Hips</option>
+                    <option value="hands">Hands</option>
+                </select>
+            </div>
+            <div class="section">
                 <div class="section-title">All Detections</div>
                 <ul id="detection-list" style="list-style: none;"></ul>
             </div>
@@ -80,6 +91,7 @@
             btnUnlock: document.getElementById('btn-unlock'),
             cameraFeed: document.getElementById('camera-feed'),
             videoEmpty: document.getElementById('video-empty'),
+            aimPart: document.getElementById('aim-part'),
         };
         let currentLockedId = null;
         let primaryId = null;
@@ -91,7 +103,11 @@
             primaryId = state.primary_target ? state.primary_target.track_id : null;
             
             els.targetStatus.textContent = state.primary_target ? 'Tracking' : (isLocked ? 'Target lost' : 'No Target');
-            els.targetId.textContent = isLocked ? `Locked: #${state.locked_track_id}` : (primaryId !== null ? `Auto: #${primaryId}` : 'No Target');
+            // primary_target.aim names the part the servos aim at ("body"
+            // when the chosen part's keypoints were not confident enough).
+            const aim = state.primary_target && state.primary_target.aim ? ` · ${state.primary_target.aim}` : '';
+            els.targetId.textContent = isLocked ? `Locked: #${state.locked_track_id}${aim}` : (primaryId !== null ? `Auto: #${primaryId}${aim}` : 'No Target');
+            if (els.aimPart && state.aim_part !== undefined) els.aimPart.value = state.aim_part;
             
             els.btnLock.disabled = isLocked || primaryId === null;
             els.btnUnlock.disabled = !isLocked;
@@ -241,6 +257,11 @@
 
         async function unlockTarget() {
             await fetch('/target', { method: 'DELETE' });
+            await pollState();
+        }
+
+        async function setAim(part) {
+            await fetch(`/aim/${part}`, { method: 'PUT' });
             await pollState();
         }
 
