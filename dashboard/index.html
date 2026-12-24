@@ -107,7 +107,10 @@
             // when the chosen part's keypoints were not confident enough).
             const aim = state.primary_target && state.primary_target.aim ? ` · ${state.primary_target.aim}` : '';
             els.targetId.textContent = isLocked ? `Locked: #${state.locked_track_id}${aim}` : (primaryId !== null ? `Auto: #${primaryId}${aim}` : 'No Target');
-            if (els.aimPart && state.aim_part !== undefined) els.aimPart.value = state.aim_part;
+            if (els.aimPart && state.aim_part !== undefined) {
+                els.aimPart.value = state.aim_part;
+                aimKnown = true;
+            }
             
             els.btnLock.disabled = isLocked || primaryId === null;
             els.btnUnlock.disabled = !isLocked;
@@ -248,6 +251,28 @@
             }
         }
 
+        // /state answers 503 before the first frame and while the camera
+        // signal is lost, so read the aim part once from GET /aim at load;
+        // otherwise the selector would show its HTML default ("body") even
+        // when the bridge was started with --aim head. Later updates come
+        // from /state. A failed request leaves the selector as it is.
+        // Set once the selector holds a value newer than GET /aim can give:
+        // a /state answer with aim_part, or the user's own choice.
+        let aimKnown = false;
+
+        async function loadAim() {
+            try {
+                const r = await fetch('/aim');
+                if (!r.ok) return;
+                const aim = await r.json();
+                if (els.aimPart && !aimKnown && aim && typeof aim.aim_part === 'string') {
+                    els.aimPart.value = aim.aim_part;
+                }
+            } catch {
+                // Server offline: pollState() reports it.
+            }
+        }
+
         // Poll right after a lock change so the list updates without waiting
         // for the next 500 ms tick.
         async function lockTargetById(id) {
@@ -261,6 +286,7 @@
         }
 
         async function setAim(part) {
+            aimKnown = true;  // the user's choice wins over a late GET /aim reply
             await fetch(`/aim/${part}`, { method: 'PUT' });
             await pollState();
         }
@@ -270,6 +296,7 @@
         }
 
         setInterval(pollState, 500);
+        loadAim();
         pollState();
     </script>
 </body>

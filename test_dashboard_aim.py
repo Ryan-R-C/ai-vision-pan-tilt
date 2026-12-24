@@ -1,5 +1,6 @@
 """Runs the dashboard's own <script> in Node against a fake page and a scripted
-/state, to check the aim-part selector: it follows /state's aim_part, and
+/state, to check the aim-part selector: it follows /state's aim_part, it is
+set from GET /aim at load (so it is right while /state answers 503), and
 choosing a part sends PUT /aim/<part> and refreshes. Same approach as
 test_dashboard_targets.py; skipped where Node is missing."""
 
@@ -10,6 +11,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
+
+from test_dashboard_signal_loss import LIVE, NO_SIGNAL, aim, run_dashboard
 
 DASHBOARD = Path(__file__).parent / "dashboard" / "index.html"
 
@@ -98,3 +101,35 @@ def test_selector_offers_every_part():
     assert select, "no <select id=\"aim-part\"> in the dashboard"
     values = re.findall(r'<option value="(\w+)"', select.group(1))
     assert values == ["body", "head", "shoulders", "hips", "hands"]
+
+
+def test_selector_set_from_get_aim_before_first_frame():
+    # Started with --aim head: /state is 503 until the first frame, so only
+    # GET /aim can tell the page the part in use.
+    steps = run_dashboard([NO_SIGNAL, NO_SIGNAL], aim_response=aim("head"))
+    assert all(s["aim"] == "head" for s in steps)
+    assert steps[0]["status"] == "Camera signal lost"
+
+
+def test_selector_set_from_get_aim_during_signal_loss_after_reload():
+    steps = run_dashboard([NO_SIGNAL, LIVE], aim_response=aim("hips"))
+    assert steps[0]["aim"] == "hips"
+    # The signal-loss view is unchanged: no detections, no lock.
+    assert steps[0]["feedHidden"] and steps[0]["lockDisabled"]
+    assert steps[0]["detections"] == 0
+
+
+@pytest.mark.parametrize("failure", ["down", {"status": 500, "body": {}}])
+def test_get_aim_failure_keeps_default_and_polling_goes_on(failure):
+    steps = run_dashboard([NO_SIGNAL, LIVE], aim_response=failure)
+    assert all(s["aim"] == "body" for s in steps)
+    assert steps[0]["status"] == "Camera signal lost"
+    assert steps[-1]["detections"] == 1, "polling must go on after GET /aim fails"
+
+
+def test_get_aim_is_requested_once_at_load():
+    steps = run_dashboard([NO_SIGNAL, NO_SIGNAL, LIVE, LIVE],
+                          aim_response=aim("head"))
+    fetched = steps[-1]["fetched"]
+    assert fetched.count("/aim") == 1
+    assert fetched.count("/state") == 4
