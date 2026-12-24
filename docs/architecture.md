@@ -63,9 +63,22 @@ tilt = TILT_CENTER + (0.5 - cy) * TILT_FOV
 - `TILT_FOV = 80°` (effective vertical FOV)
 - Y-axis inverted: image top (cy=0) → tilt up (>90°)
 
+### Target Loss and Recovery
+The decision logic lives in `target_loss.h` (plain C++, unit-tested on the host by `test_target_loss.py`). The firmware remembers when it last got a sample with a target and derives the phase from that sample's age on every loop. A failed poll (HTTP error, `503`, timeout, no `primary_target`) or a sample whose target is not present does not count as a sample with a target.
+
+| Phase | When (age of the last sample with a target) | Servos | LEDs | OLED line |
+|-------|-----------------------------------------------|--------|------|-----------|
+| TRACKING | ≤ `LOST_AFTER_MS` (2000 ms) | Follow the target | Green, or yellow if confidence ≤ 0.6 | `ID: … Conf: …` |
+| HOLDING | ≤ `LOST_AFTER_MS + LOST_HOLD_MS` (5000 ms) | Hold the last angle | Red | `Hold Ns` (seconds left) |
+| RETURNING | Later, or nothing seen since boot | Target angles ramp to center at `RETURN_SPEED` (30 deg/s) | Red + yellow | `Returning`, then `Centered` within 1° |
+
+Any sample with a target goes straight back to TRACKING. `tracking.present` is true only in TRACKING, so the PID controllers are reset on entering and leaving it; during the return each axis's PID is also reset when its ramp arrives at center, so the integral built up on the ramp does not push the servo past it. The age uses unsigned 32-bit arithmetic, so it survives the `millis()` wrap. Each phase change prints a `[LOSS]` line on the serial port.
+
+In demo mode, `DEMO_SIMULATE_LOSS 1` hides the synthetic target for the last `DEMO_LOSS_MS` (9 s) of every `DEMO_CYCLE_MS` (20 s), so all three phases can be watched in Wokwi; each reacquire gets a new track id, as ByteTrack would give.
+
 ### Status Indicators
-- **OLED (SSD1306 128x64)**: Mode, tracking status, servo angles, stats
-- **3 LEDs**: Green (tracking OK), Yellow (weak), Red (lost/error)
+- **OLED (SSD1306 128x64)**: Mode, tracking status (or loss phase), servo angles, stats
+- **3 LEDs**: Green (tracking OK), Yellow (weak), Red (lost, holding), Red + Yellow (returning to center)
 
 ### Communication Modes
 - **DEMO_MODE=1**: Synthetic figure-8 target, no network needed
