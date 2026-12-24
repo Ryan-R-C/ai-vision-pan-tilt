@@ -61,7 +61,7 @@ python vision_bridge.py --source rtsp://user:pass@ip:554/stream
 python vision_bridge.py --source 0 --aim head
 ```
 
-`--aim` picks the body part the servos follow: `primary_target.cx`/`cy` in `/state` become the confidence-weighted mean of that part's pose keypoints, with a fallback to the box center when they are missing or unsure (details in [docs/api.md](docs/api.md#get-aim)).
+`--aim` picks the body part the servos follow: `primary_target.cx`/`cy` in `/state` become the confidence-weighted mean of that part's pose keypoints, with a fallback to the box center when they are missing or unsure; a part that turns unsure keeps its last offset inside the box for up to 0.5 s first (details in [docs/api.md](docs/api.md#get-aim)).
 
 On first run Ultralytics downloads the `yolo11n.pt` and `yolo11n-pose.pt` weights (they are git-ignored).
 
@@ -135,6 +135,7 @@ ai-vision-pan-tilt/
 ├── test_dashboard_signal_loss.py  # Dashboard signal-loss tests (pytest + Node)
 ├── test_dashboard_aim.py          # Dashboard aim selector tests (pytest + Node)
 ├── test_aim_point.py              # Aim point from pose keypoints (pytest)
+├── test_aim_hold.py               # Brief hold of the aim offset when keypoints are unsure (pytest)
 ├── test_validation.py             # Quick logic checks (coordinates, JSON, smoothing, limits)
 ├── test_pid_controller.py         # PID controller tests (pytest + g++)
 ├── test_pid_controller.cpp        # Host harness for the PID tests
