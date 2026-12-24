@@ -173,3 +173,46 @@ def test_root_lists_aim_endpoints(bridge):
     endpoints = bridge.app.test_client().get("/").json["endpoints"]
     assert endpoints["aim"] == "GET /aim"
     assert endpoints["set_aim"] == "PUT /aim/<part>"
+
+
+def set_state_with_aim(bridge, d, aim, aim_for):
+    bridge._current_state = FrameState(
+        time.time(), 640, 480, [d], d, aim=aim, aim_for=aim_for)
+
+
+def test_state_uses_held_aim_when_it_matches_the_part(bridge):
+    client = bridge.app.test_client()
+    client.put("/aim/head")
+    d = Detection(True, "person", "person", 0.9, 3, 0.5, 0.6, keypoints=None,
+                  bbox=[0.4, 0.2, 0.6, 1.0])
+    set_state_with_aim(bridge, d, (0.5, 0.25, "head", True), "head")
+    target = client.get("/state").json["primary_target"]
+    assert (target["cx"], target["cy"]) == (0.5, 0.25)
+    assert target["aim"] == "head"
+    assert target["aim_held"] is True
+    # The stored state is not mutated.
+    assert bridge._current_state.primary_target.cx == 0.5
+    assert bridge._current_state.aim == (0.5, 0.25, "head", True)
+
+
+def test_state_ignores_held_aim_after_the_part_changes(bridge):
+    client = bridge.app.test_client()
+    client.put("/aim/head")
+    d = Detection(True, "person", "person", 0.9, 3, 0.5, 0.6, keypoints=head_keypoints(),
+                  bbox=[0.4, 0.2, 0.6, 1.0])
+    set_state_with_aim(bridge, d, (0.5, 0.25, "head", True), "head")
+    client.put("/aim/hips")
+    body = client.get("/state").json
+    target = body["primary_target"]
+    assert (target["cx"], target["cy"]) == (0.5, 0.6)  # hips unsure: box center
+    assert target["aim"] == "body"
+    assert target["aim_held"] is False
+    assert "aim_for" not in body and "aim_for" not in target
+
+
+def test_state_reports_aim_held_false_normally(bridge):
+    set_state(bridge, [person(4, 0.9)])
+    body = bridge.app.test_client().get("/state").json
+    assert body["primary_target"]["aim_held"] is False
+    assert set(body) == {"timestamp", "frame_width", "frame_height", "fps",
+                         "locked_track_id", "aim_part", "detections", "primary_target"}

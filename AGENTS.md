@@ -18,6 +18,7 @@ AI Vision Pan/Tilt: a Python "vision bridge" runs YOLO11 detection + pose estima
 - `test_dashboard_targets.py` - same Node approach for the dashboard's multi-target list (row content, order, lock/unlock buttons).
 - `test_dashboard_aim.py` - same Node approach for the dashboard's "Aim at" selector (`PUT /aim/<part>`).
 - `test_aim_point.py` - `aim_point()`: the aim point from pose keypoints (part to keypoints, confidence threshold, fallback to the box center).
+- `test_aim_hold.py` - `AimHold`: the brief hold of the aim offset relative to the box when the part's keypoints are unsure (`AIM_HOLD_S`, expiry, track/part change, flicker).
 - `test_validation.py` - quick logic checks (coordinate conversion, JSON shape, smoothing, servo limits); also runnable as a script.
 - `test_pid_controller.py` + `test_pid_controller.cpp` - compiles `pid_controller.h` with the host C++ compiler and runs it against a simulated servo axis, using the gains from `sketch.ino`; skipped when neither `g++` nor `c++` is installed.
 - `test_target_loss.py` + `test_target_loss.cpp` - same approach for `target_loss.h` (phase timing, millis() wrap, return to center in closed loop with the PID), using the defines from `sketch.ino`; the compiled tests are skipped without `g++`/`c++`, the wiring checks always run.
