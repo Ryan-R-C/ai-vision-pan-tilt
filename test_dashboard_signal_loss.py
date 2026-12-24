@@ -33,6 +33,10 @@ global.document = {
 // The <img> starts with whatever src the HTML gives it.
 page['camera-feed'] = Object.assign(el(), { src: process.argv[2] });
 global.location = { hostname: process.argv[3] };  // where the page was opened from
+// GET /aim has its own fixed answer and does not use up a scripted /state.
+const aimResponse = JSON.parse(process.argv[4]);
+// The selector starts with the HTML's default option.
+page['aim-part'] = Object.assign(el(), { value: 'body' });
 global.setInterval = () => 0;  // polls are driven by hand below, 500 ms apart
 let clock = 1700000000000;
 Date.now = () => clock;
@@ -40,14 +44,15 @@ let call = 0;
 const fetched = [];
 global.fetch = async (url) => {
   fetched.push(String(url));
-  const r = responses[Math.min(call++, responses.length - 1)];
+  const r = String(url).startsWith('/aim') ? aimResponse
+    : responses[Math.min(call++, responses.length - 1)];
   if (r === 'down') throw new TypeError('Failed to fetch');
   return { ok: r.status === 200, status: r.status, json: async () => r.body };
 };
 const steps = [];
 (async () => {
   eval(require('fs').readFileSync(0, 'utf8'));
-  await new Promise(r => setTimeout(r, 0));  // the initial pollState()
+  await new Promise(r => setTimeout(r, 0));  // the initial loadAim() and pollState()
   for (;;) {
     const f = page['camera-feed'];
     steps.push({
@@ -58,6 +63,7 @@ const steps = [];
       detections: page['detection-list'].children.length,
       targetId: page['target-id'].textContent,
       videoText: page['video-empty'].textContent,
+      aim: page['aim-part'].value,
       fetched: fetched.slice(),
     });
     if (call >= responses.length) break;
@@ -83,9 +89,16 @@ def live(timestamp):
 
 LIVE = live(1000.0)
 NO_SIGNAL = {"status": 503, "body": {"error": "Camera signal lost"}}
+PARTS = ["body", "head", "shoulders", "hips", "hands"]
 
 
-def run_dashboard(responses, hostname="localhost"):
+def aim(part="body"):
+    return {"status": 200, "body": {"aim_part": part, "parts": PARTS}}
+
+
+def run_dashboard(responses, hostname="localhost", aim_response=None):
+    """Each /state request takes the next scripted response (the last one
+    repeats); GET /aim always gets `aim_response` (default: aim part body)."""
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
@@ -95,7 +108,7 @@ def run_dashboard(responses, hostname="localhost"):
     src = re.search(r'\ssrc="([^"]*)"', img)
     out = subprocess.run(
         [node, "-e", HARNESS, json.dumps(responses), src.group(1) if src else "",
-         hostname],
+         hostname, json.dumps(aim_response or aim())],
         input=script, capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)

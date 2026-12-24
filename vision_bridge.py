@@ -146,6 +146,58 @@ def aim_point(det: Detection, part: str,
     return min(1.0, max(0.0, float(cx))), min(1.0, max(0.0, float(cy))), part
 
 
+AIM_HOLD_S = 0.5  # How long an unsure part keeps its last confident offset
+
+
+def _clamp01(v: float) -> float:
+    return min(1.0, max(0.0, float(v)))
+
+
+class AimHold:
+    """Holds the primary target's aim offset briefly, relative to its box.
+
+    When the aim part's keypoints drop below the confidence threshold, the
+    aim keeps the part's last confident offset inside the bounding box for
+    up to AIM_HOLD_S, instead of jumping to the box center. The hold is not
+    renewed by unsure frames. One memory slot, for the primary target only;
+    a change of track or aim part stops it from matching.
+    """
+
+    def __init__(self):
+        # (track_id, part, dx, dy, t): offset from the box center in box widths/heights
+        self._mem: Optional[Tuple[int, str, float, float, float]] = None
+
+    def update(self, det: Optional[Detection], part: str,
+               now: float) -> Optional[Tuple[float, float, str, bool]]:
+        """(cx, cy, part used, held) for det, or None without a target."""
+        if det is None:
+            return None  # Keep the memory; it expires by time
+        if part == "body":
+            self._mem = None
+            return det.cx, det.cy, "body", False
+        px, py, used = aim_point(det, part)
+        box = det.bbox
+        w = h = 0.0
+        if box is not None:
+            w, h = box[2] - box[0], box[3] - box[1]
+        box_ok = box is not None and w > 1e-6 and h > 1e-6
+        if used == part:
+            # A confident frame replaces the memory; without a usable box
+            # there is no offset to keep, so drop the old one.
+            self._mem = ((det.track_id, part, (px - det.cx) / w, (py - det.cy) / h, now)
+                         if box_ok else None)
+            return px, py, part, False
+        mem = self._mem
+        if (box_ok and mem is not None and mem[0] == det.track_id and mem[1] == part
+                and 0.0 <= now - mem[4] <= AIM_HOLD_S):
+            # A negative age (wall clock stepped back) ends the hold instead
+            # of stretching it.
+            _, _, dx, dy, _ = mem
+            return _clamp01(det.cx + dx * w), _clamp01(det.cy + dy * h), part, True
+        self._mem = None
+        return det.cx, det.cy, "body", False
+
+
 def _finite_keypoint(kp) -> bool:
     """A keypoint [x, y, conf] whose three values are finite numbers."""
     try:
@@ -163,6 +215,10 @@ class FrameState:
     detections: List[Detection]
     primary_target: Optional[Detection] = None  # Selected tracking target
     fps: float = 0.0
+    # Aim point from AimHold: (cx, cy, part used, held), and the aim part it
+    # was computed for. Applied by _state_to_dict, never serialized raw.
+    aim: Optional[Tuple[float, float, str, bool]] = None
+    aim_for: Optional[str] = None
 
 
 class VisionBridge:
@@ -207,6 +263,7 @@ class VisionBridge:
         self._running = False
         self._target_track_id: Optional[int] = None  # Manual lock-on
         self._aim_part = aim_part  # Body part primary_target aims at
+        self._aim_hold = AimHold()  # Brief hold of the aim offset (capture thread)
         self._reconnect_delay = RECONNECT_DELAY_S
 
         # FPS
@@ -309,8 +366,11 @@ class VisionBridge:
         primary = None
         if state.primary_target is not None:
             primary = asdict(state.primary_target)
-            primary["cx"], primary["cy"], primary["aim"] = aim_point(
-                state.primary_target, self._aim_part)
+            if state.aim is not None and state.aim_for == self._aim_part:
+                aim = state.aim
+            else:  # Part changed since the frame: stateless aim point, no hold
+                aim = aim_point(state.primary_target, self._aim_part) + (False,)
+            primary["cx"], primary["cy"], primary["aim"], primary["aim_held"] = aim
         return {
             "timestamp": state.timestamp,
             "frame_width": state.frame_width,
@@ -466,8 +526,13 @@ class VisionBridge:
                 )
                 detections.append(det)
 
+        part = self._aim_part  # Read once so aim and aim_for agree
+
         # If no detections, return empty state
         if not detections:
+            # No target: nothing to aim at. The call is a no-op on purpose:
+            # the memory is kept and simply expires by time.
+            self._aim_hold.update(None, part, timestamp)
             return FrameState(
                 timestamp=timestamp,
                 frame_width=self.frame_width,
@@ -475,9 +540,11 @@ class VisionBridge:
                 detections=[],
                 primary_target=None,
                 fps=self._current_fps,
+                aim_for=part,
             )
 
         primary = self._select_primary_target(detections)
+        aim = self._aim_hold.update(primary, part, timestamp)
 
         return FrameState(
             timestamp=timestamp,
@@ -486,6 +553,8 @@ class VisionBridge:
             detections=detections,
             primary_target=primary,
             fps=self._current_fps,
+            aim=aim,
+            aim_for=part,
         )
 
     def _update_fps(self):

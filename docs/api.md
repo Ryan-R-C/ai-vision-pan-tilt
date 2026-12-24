@@ -42,7 +42,8 @@ Returns current tracking state as JSON.
     "cy": 0.42,
     "keypoints": [[...]],
     "bbox": [0.68, 0.37, 0.78, 0.47],
-    "aim": "body"
+    "aim": "body",
+    "aim_held": false
   }
 }
 ```
@@ -60,7 +61,7 @@ Returns current tracking state as JSON.
 | `detections` | array | All tracked objects |
 | `primary_target` | object/null | Currently selected tracking target, a Detection Object with its aim point applied (see below) |
 
-`primary_target.cx` / `cy` are the **aim point**: the point on the target that the servos should point at, worked out from its pose keypoints for the chosen `aim_part` (see `GET /aim`). `primary_target` also has an extra field `aim` (string) naming the part actually used; it is `body` when the chosen part is `body` or when the aim fell back to the box center. `detections[].cx` / `cy` are always box centers. Both changes only add or reinterpret fields, so a client that reads `cx` / `cy` (like `sketch.ino`) needs no change.
+`primary_target.cx` / `cy` are the **aim point**: the point on the target that the servos should point at, worked out from its pose keypoints for the chosen `aim_part` (see `GET /aim`). `primary_target` also has an extra field `aim` (string) naming the part actually used; it is `body` when the chosen part is `body` or when the aim fell back to the box center. It also has `aim_held` (boolean): `true` when the aim point is the part's last confident position held for a moment while its keypoints are unsure (see "How the aim point is computed" under `GET /aim`), `false` otherwise. `detections[].cx` / `cy` are always box centers. Both changes only add or reinterpret fields, so a client that reads `cx` / `cy` (like `sketch.ino`) needs no change.
 
 ### Detection Object Fields
 
@@ -111,7 +112,7 @@ curl -s http://localhost:8000/video_feed --output - | head -c 200
 
 ## GET /dashboard
 
-Web dashboard (HTML page): live video, detection list, target lock and unlock. It polls `/state` and uses `/video_feed`, `POST /target/{track_id}`, `DELETE /target` and `PUT /aim/{part}` (the "Aim at" selector).
+Web dashboard (HTML page): live video, detection list, target lock and unlock. It polls `/state` and uses `/video_feed`, `POST /target/{track_id}`, `DELETE /target` and `PUT /aim/{part}` (the "Aim at" selector). At load it also reads `GET /aim` once, so the selector shows the part in use even while `/state` answers `503` (before the first frame or during camera signal loss); after that the selector follows `aim_part` from `/state`.
 
 Opened from another machine on the network, the page loads and the state, list and lock buttons work, but the video does not (see `/video_feed`).
 
@@ -199,7 +200,7 @@ cx = Σ(c_i · x_i) / Σ c_i        cy = Σ(c_i · y_i) / Σ c_i
 
 If the part is `body`, the target has no keypoints (`keypoints` is `null`, e.g. a non-person or no matched pose), or none of the part's keypoints reaches 0.5, the aim falls back to the box center and `primary_target.aim` is `body`. Keypoints with a non-finite value are skipped.
 
-The choice is made per frame, with no hysteresis: when a part's keypoint confidence hovers around 0.5, the aim can switch between the part and the box center from one frame to the next (for `head` on a standing person, a jump of roughly a third of the frame height in `cy`). The PID smooths the motion but follows the jumps; if that jitter shows, use `body` or a part that stays visible.
+To avoid jumps when a part's confidence hovers around 0.5, the bridge remembers the part's last confident position relative to the primary target's bounding box (`AIM_HOLD_S` = 0.5 s). While that part's keypoints are below 0.5, the aim keeps that offset and moves with the box; `aim` still names the part and `aim_held` is `true`. The hold is not renewed: after 0.5 s without a confident frame, or when the target's track ID or the aim part changes, the aim falls back to the box center. A part that is confident only in brief spikes can still alternate (about 0.5 s on the part per spike); use `body` or a part that stays visible.
 
 ---
 
