@@ -93,7 +93,7 @@ def test_demo_loss_is_long_enough_to_show_every_phase():
     """The demo gap must leave room for the hold and the full return to center
     (from the farthest pan angle) before the target comes back."""
     assert 0 < DEMO_LOSS_MS < DEMO_CYCLE_MS
-    full_return_ms = (PAN_MAX - PAN_CENTER) / RETURN_SPEED * 1000
+    full_return_ms = max(PAN_MAX - PAN_CENTER, PAN_CENTER - PAN_MIN) / RETURN_SPEED * 1000
     assert DEMO_LOSS_MS > LOST_AFTER_MS + LOST_HOLD_MS + full_return_ms
 
 
