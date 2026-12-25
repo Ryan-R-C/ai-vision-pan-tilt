@@ -134,4 +134,4 @@ In demo mode, `DEMO_SIMULATE_LOSS 1` hides the synthetic target for the last `DE
 2. **Additional keypoints** - Extend Detection dataclass
 3. **Different transport** - Replace HTTP with MQTT, WebSocket, UDP
 4. **Multiple cameras** - Run multiple VisionBridge instances on different ports
-5. **Recording** - Add video writer to capture annotated output
+5. **Recording** - Add a video writer, optionally drawing the boxes and aim point on the saved frames

@@ -13,10 +13,16 @@ hand-computed expectations.
 """
 
 import json
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
+
+# Set when the file runs as a script, so the script test does not recurse.
+_AS_SCRIPT = "VALIDATION_AS_SCRIPT"
 
 SKETCH = (Path(__file__).parent / "sketch.ino").read_text(encoding="utf-8")
 
@@ -173,3 +179,23 @@ def test_documented_state_json_has_the_fields_the_firmware_reads():
         for field in ["present", "label", "kind", "confidence", "track_id", "cx", "cy"]:
             assert field in det
         assert 0.0 <= det["cx"] <= 1.0 and 0.0 <= det["cy"] <= 1.0
+
+
+@pytest.mark.skipif(os.environ.get(_AS_SCRIPT) == "1",
+                    reason="already running as a script")
+def test_running_the_file_as_a_script_reports_success():
+    """`python test_validation.py` is documented to print the line below."""
+    out = subprocess.run([sys.executable, __file__], capture_output=True, text=True,
+                         timeout=120, cwd=Path(__file__).parent)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert out.stdout.rstrip().endswith("All tests passed! ✓")
+
+
+if __name__ == "__main__":
+    # Runs this file's tests with pytest (they are parametrized, so pytest is
+    # needed) and prints the line the docs promise when all of them pass.
+    os.environ[_AS_SCRIPT] = "1"
+    code = pytest.main([__file__, "-q", "-p", "no:cacheprovider"])
+    if code == 0:
+        print("All tests passed! ✓")
+    sys.exit(code)

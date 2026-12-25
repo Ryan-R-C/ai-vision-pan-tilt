@@ -29,7 +29,7 @@ AI Vision Pan/Tilt: a Python "vision bridge" runs YOLO11 detection + pose estima
 ## Commands (verified)
 
 ```bash
-# Setup (Python 3.10+; CI uses 3.10, .python-version pins 3.12)
+# Setup (Python 3.10+; CI tests 3.10 and 3.12, .python-version pins 3.12)
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt          # ultralytics pulls in PyTorch (large)
 
@@ -37,7 +37,7 @@ pip install -r requirements.txt          # ultralytics pulls in PyTorch (large)
 pip install -r requirements.txt pytest
 pytest
 
-# Quick checks without pytest
+# Quick checks (runs this file with pytest)
 python test_validation.py                 # prints "All tests passed! ✓"
 
 # Run the bridge and dashboard (needs a camera, video file or RTSP URL)
