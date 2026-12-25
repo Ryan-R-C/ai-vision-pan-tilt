@@ -22,7 +22,7 @@ A computer vision project that tracks people and objects with YOLO + pose estima
 
 ## Stack
 
-- **Vision bridge** (`vision_bridge.py`): Python 3.10+ (CI uses 3.10, `.python-version` pins 3.12), OpenCV, Ultralytics YOLO11 (PyTorch), Flask.
+- **Vision bridge** (`vision_bridge.py`): Python 3.10+ (CI tests 3.10 and 3.12; `.python-version` pins 3.12), OpenCV, Ultralytics YOLO11 (PyTorch), Flask.
 - **Dashboard** (`dashboard/index.html`): a single static HTML page with inline JavaScript, served by the bridge. It polls `/state` and shows the MJPEG `/video_feed`.
 - **Firmware** (`sketch.ino`, `pid_controller.h`, `target_loss.h`): Arduino C++ for the ESP32 with ESP32Servo, Adafruit SSD1306/GFX and ArduinoJson; circuit in `diagram.json`, libraries in `libraries.txt`. Each servo axis is driven by a PID controller ([docs/pid-control.md](docs/pid-control.md)). When the target is lost the servos hold, then return to center ([target loss and recovery](docs/architecture.md#target-loss-and-recovery)).
 
@@ -71,7 +71,7 @@ The server listens on `http://localhost:8000`:
 |----------|--------|-------------|
 | `/` | GET | Service name, version and endpoint list |
 | `/state` | GET | Current tracking state (JSON). Returns `503` before the first frame and when the camera signal has been lost (no new frame for 2 s) |
-| `/video_feed` | GET | MJPEG stream of the annotated frames (localhost only, otherwise `403`) |
+| `/video_feed` | GET | MJPEG stream of the camera frames, without boxes drawn (localhost only, otherwise `403`) |
 | `/target/<track_id>` | POST | Lock onto a specific track ID |
 | `/target` | DELETE | Release the lock (back to automatic selection) |
 | `/aim` | GET | Current aim part and the parts that can be chosen |
@@ -106,14 +106,14 @@ The ESP32 joins the `Wokwi-GUEST` Wi-Fi and polls `http://host.wokwi.internal:80
 
 ## Running the tests
 
-CI (`.github/workflows/tests.yml`) runs on every push and pull request with Python 3.10:
+CI (`.github/workflows/tests.yml`) runs on every push and pull request with Python 3.10 and 3.12:
 
 ```bash
 pip install -r requirements.txt pytest
 pytest
 ```
 
-`test_dashboard_signal_loss.py` runs the dashboard's script in Node and is skipped when `node` is not installed. `test_pid_controller.py` compiles the firmware's PID controller with the host C++ compiler, and `test_target_loss.py` does the same for its target loss/recovery logic (`target_loss.h`); their compiled tests are skipped when neither `g++` nor `c++` is installed. The firmware itself is compiled for the ESP32 by `.github/workflows/firmware.yml`. The validation checks also run without pytest:
+`test_dashboard_signal_loss.py` runs the dashboard's script in Node and is skipped when `node` is not installed. `test_pid_controller.py` compiles the firmware's PID controller with the host C++ compiler, and `test_target_loss.py` does the same for its target loss/recovery logic (`target_loss.h`); their compiled tests are skipped when neither `g++` nor `c++` is installed. The firmware itself is compiled for the ESP32 by `.github/workflows/firmware.yml`. The validation checks can also be run on their own (pytest must be installed):
 
 ```bash
 python test_validation.py   # Expected: All tests passed! ✓

@@ -2,7 +2,7 @@
 
 ## Virtual environment
 
-This project uses a Python virtual environment for dependency isolation (Python 3.10+; CI uses 3.10 and `.python-version` pins 3.12).
+This project uses a Python virtual environment for dependency isolation (Python 3.10+; CI tests 3.10 and 3.12, and `.python-version` pins 3.12).
 
 ### Create
 

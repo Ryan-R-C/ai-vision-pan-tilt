@@ -97,7 +97,7 @@ curl http://localhost:8000/state | jq
 
 ## GET /video_feed
 
-Annotated camera image as an MJPEG stream (`multipart/x-mixed-replace; boundary=frame`), used by the dashboard.
+Camera image as an MJPEG stream (`multipart/x-mixed-replace; boundary=frame`), used by the dashboard. The frames are sent as captured, without boxes drawn.
 
 - Only answers requests from the server machine itself (`127.0.0.1` or `::1`). Any other client gets `403` with `{"error": "Video feed restricted to localhost"}`.
 - The stream ends when the last frame is older than 2 s (camera signal lost); requested before the first frame, it ends at once with no image. Clients must open a new request once `/state` answers 200 again; the dashboard does this by itself.
