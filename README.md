@@ -24,7 +24,7 @@ A computer vision project that tracks people and objects with YOLO + pose estima
 
 - **Vision bridge** (`vision_bridge.py`): Python 3.10+ (CI tests 3.10 and 3.12; `.python-version` pins 3.12), OpenCV, Ultralytics YOLO11 (PyTorch), Flask.
 - **Dashboard** (`dashboard/index.html`): a single static HTML page with inline JavaScript, served by the bridge. It polls `/state` and shows the MJPEG `/video_feed`.
-- **Firmware** (`sketch.ino`, `pid_controller.h`, `target_loss.h`): Arduino C++ for the ESP32 with ESP32Servo, Adafruit SSD1306/GFX and ArduinoJson; circuit in `diagram.json`, libraries in `libraries.txt`. Each servo axis is driven by a PID controller ([docs/pid-control.md](docs/pid-control.md)). When the target is lost the servos hold, then return to center ([target loss and recovery](docs/architecture.md#target-loss-and-recovery)).
+- **Firmware** (`sketch.ino`, `pid_controller.h`, `target_loss.h`, `calibration.h`): Arduino C++ for the ESP32 with ESP32Servo, Adafruit SSD1306/GFX and ArduinoJson; circuit in `diagram.json`, libraries in `libraries.txt`. Each servo axis is driven by a PID controller ([docs/pid-control.md](docs/pid-control.md)). When the target is lost the servos hold, then return to center ([target loss and recovery](docs/architecture.md#target-loss-and-recovery)). `CALIBRATION_MODE 1` runs a servo sweep for checking the centers and limits on a real rig ([docs/calibration.md](docs/calibration.md)).
 
 ## Quick start
 
@@ -88,7 +88,7 @@ With the bridge running, open <http://localhost:8000/dashboard>. It shows the li
 ### 4. ESP32 simulation (Wokwi)
 
 1. Open a new [Wokwi ESP32 project](https://wokwi.com/projects/new/esp32).
-2. Copy `sketch.ino`, `diagram.json` and `libraries.txt` into the project, and add `pid_controller.h` and `target_loss.h` as new files (the sketch does not compile without them).
+2. Copy `sketch.ino`, `diagram.json` and `libraries.txt` into the project, and add `pid_controller.h`, `target_loss.h` and `calibration.h` as new files (the sketch does not compile without them).
 3. Keep `#define DEMO_MODE 1` for a standalone simulation. With `#define DEMO_SIMULATE_LOSS 1` the synthetic target disappears for 9 s of every 20 s, so you can watch the hold and the return to center.
 4. Press **Play**: the servos follow a synthetic target moving in a figure-8.
 
@@ -113,7 +113,7 @@ pip install -r requirements.txt pytest
 pytest
 ```
 
-`test_dashboard_signal_loss.py` runs the dashboard's script in Node and is skipped when `node` is not installed. `test_pid_controller.py` compiles the firmware's PID controller with the host C++ compiler, and `test_target_loss.py` does the same for its target loss/recovery logic (`target_loss.h`); their compiled tests are skipped when neither `g++` nor `c++` is installed. The firmware itself is compiled for the ESP32 by `.github/workflows/firmware.yml`. The validation checks can also be run on their own (pytest must be installed):
+`test_dashboard_signal_loss.py` runs the dashboard's script in Node and is skipped when `node` is not installed. `test_pid_controller.py` compiles the firmware's PID controller with the host C++ compiler, `test_target_loss.py` does the same for its target loss/recovery logic (`target_loss.h`), and `test_calibration.py` for its servo calibration sweep (`calibration.h`); their compiled tests are skipped when neither `g++` nor `c++` is installed. The firmware itself is compiled for the ESP32 by `.github/workflows/firmware.yml`. The validation checks can also be run on their own (pytest must be installed):
 
 ```bash
 python test_validation.py   # Expected: All tests passed! ✓
@@ -128,6 +128,7 @@ ai-vision-pan-tilt/
 ├── sketch.ino                     # ESP32 firmware
 ├── pid_controller.h               # PID controller used by the firmware
 ├── target_loss.h                  # Target loss/recovery logic used by the firmware
+├── calibration.h                  # Servo calibration sweep used by the firmware
 ├── diagram.json                   # Wokwi circuit
 ├── libraries.txt                  # Arduino libraries (Wokwi)
 ├── requirements.txt               # Python dependencies
@@ -141,6 +142,8 @@ ai-vision-pan-tilt/
 ├── test_pid_controller.cpp        # Host harness for the PID tests
 ├── test_target_loss.py            # Target loss/recovery tests (pytest + g++)
 ├── test_target_loss.cpp           # Host harness for the target loss tests
+├── test_calibration.py            # Calibration sweep tests (pytest + g++)
+├── test_calibration.cpp           # Host harness for the calibration tests
 ├── PYTHON_SETUP.md                # Python environment notes
 ├── STUDY_NOTES.md                 # Study notes and getting started
 ├── .github/workflows/             # CI: tests.yml, firmware.yml, lint.yml
@@ -177,6 +180,8 @@ Key defines in `sketch.ino`:
 #define PAN_MAX 160
 #define TILT_MIN 30
 #define TILT_MAX 150
+#define PAN_CENTER 90          // Center trims (degrees): where the camera looks straight ahead
+#define TILT_CENTER 90
 #define USE_PID 1             // 1 = PID servo control, 0 = smoothing below
 #define PID_KP 8.0            // (deg/s) per deg of error
 #define PID_KI 1.5            // (deg/s) per (deg*s) of accumulated error
@@ -189,6 +194,9 @@ Key defines in `sketch.ino`:
 #define DEMO_SIMULATE_LOSS 1  // Demo: hide the target DEMO_LOSS_MS of every DEMO_CYCLE_MS
 #define DEMO_CYCLE_MS 20000   // Demo loss cycle (ms)
 #define DEMO_LOSS_MS 9000     // Demo target missing per cycle (ms)
+#define CALIBRATION_MODE 0    // 1 = servo sweep on boot, no tracking
+#define CAL_HOLD_MS 8000      // Sweep: ms per pose, including the move
+#define CAL_SPEED 30.0        // Sweep: ramp speed between poses (deg/s)
 #define SMOOTHING_FACTOR 0.15 // USE_PID 0: interpolation (lower = smoother)
 #define DEADZONE 0.5          // USE_PID 0: ignore tiny movements
 #define POLL_INTERVAL 100     // HTTP poll interval (ms)
@@ -233,7 +241,7 @@ tilt = 90 + (0.5 - cy) * 80;   // 80° vertical FOV (inverted Y)
 - [x] Keypoint-based tracking (follow a specific body part: `--aim` or the dashboard's "Aim at" selector)
 - [x] PID controller for smoother physical movement (see [docs/pid-control.md](docs/pid-control.md))
 - [x] Target loss/recovery simulation (hold, then return to center; simulated in demo mode, see [docs/architecture.md](docs/architecture.md#target-loss-and-recovery))
-- [ ] Calibration routine for physical hardware (see [docs/calibration.md](docs/calibration.md))
+- [ ] Calibration routine for physical hardware (servo sweep `CALIBRATION_MODE` and guide in place; not yet run on a physical rig, see [docs/calibration.md](docs/calibration.md))
 
 ## Documentation
 

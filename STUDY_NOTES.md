@@ -11,6 +11,7 @@ ai-vision-pan-tilt/
 ├── sketch.ino            # ESP32 firmware (Arduino C++)
 ├── pid_controller.h      # PID controller used by the firmware
 ├── target_loss.h         # Target loss/recovery logic used by the firmware
+├── calibration.h         # Servo calibration sweep used by the firmware
 ├── diagram.json          # Wokwi circuit (JSON)
 ├── libraries.txt         # Required Arduino libraries
 ├── requirements.txt      # Python dependencies

@@ -54,7 +54,7 @@ Frame Capture → YOLO11n Detection → ByteTrack Tracking → YOLO11n-pose → 
 ### Servo Control
 - **Pan (GPIO 18)**: Horizontal rotation, 20°-160°
 - **Tilt (GPIO 19)**: Vertical rotation, 30°-150°
-- Center position: 90°, 90°
+- Center position: `PAN_CENTER` / `TILT_CENTER` (90°, 90°). These are the center trims for a real rig: the startup position, the angle for `cx = cy = 0.5`, and the return-to-center goal all use them (see [calibration.md](calibration.md#step-2-find-center-point))
 - PID control per axis (`pid_controller.h`, `USE_PID 1`): the PID outputs a speed (deg/s, limited to `PID_MAX_SPEED`) that is integrated into the commanded angle; see [pid-control.md](pid-control.md)
 - With `USE_PID 0`: smoothing via linear interpolation (lerp) with configurable factor, and a deadzone that prevents micro-jitter
 
@@ -79,6 +79,9 @@ The decision logic lives in `target_loss.h` (plain C++, unit-tested on the host 
 Any sample with a target goes straight back to TRACKING. `tracking.present` is true only in TRACKING, so the PID controllers are reset on entering and leaving it; during the return each axis's PID is also reset when its ramp arrives at center, so the integral built up on the ramp does not push the servo past it. The age uses unsigned 32-bit arithmetic, so it survives the `millis()` wrap. Each phase change prints a `[LOSS]` line on the serial port.
 
 In demo mode, `DEMO_SIMULATE_LOSS 1` hides the synthetic target for the last `DEMO_LOSS_MS` (9 s) of every `DEMO_CYCLE_MS` (20 s), so all three phases can be watched in Wokwi; each reacquire gets a new track id, as ByteTrack would give.
+
+### Calibration Mode
+`CALIBRATION_MODE 1` (shipped as 0) replaces tracking with a servo sweep from `calibration.h` (plain C++, unit-tested on the host by `test_calibration.py`): no Wi-Fi, no polling, no PID. The servos ramp at `CAL_SPEED` (30 deg/s) through CENTER, PAN MIN, PAN MAX, CENTER, TILT MIN, TILT MAX, CENTER, holding each pose for `CAL_HOLD_MS` (8 s, the move included), and then loop. The pose follows from the time since the end of `setup()` (unsigned 32-bit, so it survives the `millis()` wrap). The yellow LED is on, the OLED shows the pose and the angles, and each new pose prints a `[CAL]` line on the serial port. See [calibration.md](calibration.md#step-7-servo-sweep-real-hardware).
 
 ### Status Indicators
 - **OLED (SSD1306 128x64)**: Mode, tracking status (or loss phase), servo angles, stats
