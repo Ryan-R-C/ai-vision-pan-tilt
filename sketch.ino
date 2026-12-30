@@ -27,6 +27,7 @@
 #include <Adafruit_SSD1306.h>
 #include "pid_controller.h"
 #include "target_loss.h"
+#include "calibration.h"
 
 // ==================== CONFIGURAÇÃO ====================
 
@@ -91,6 +92,14 @@ const char* STATE_URL = "http://host.wokwi.internal:8000/state";
 #define DEMO_CYCLE_MS 20000   // ms, length of one visible + lost demo cycle
 #define DEMO_LOSS_MS 9000     // ms, how long the demo target is missing per cycle
 
+// Servo calibration sweep (see calibration.h and docs/calibration.md). With
+// CALIBRATION_MODE 1 the firmware does no tracking: it loops through center,
+// pan min/max, tilt min/max, holding each pose CAL_HOLD_MS. PAN_CENTER and
+// TILT_CENTER above are the center trims; PAN/TILT_MIN/MAX are the limits.
+#define CALIBRATION_MODE 0  // 1 = servo sweep on boot, no tracking
+#define CAL_HOLD_MS 8000    // ms per pose, including the move
+#define CAL_SPEED 30.0      // deg/s ramp between poses
+
 // Timeout HTTP (ms)
 #define HTTP_TIMEOUT 500
 
@@ -139,6 +148,9 @@ struct TrackingState {
 float demoPhase = 0.0;
 unsigned long lastDemoUpdate = 0;
 int demoTrackId = 0;  // incremented on each (simulated) reacquire
+
+// Calibration sweep: millis() when it started (end of setup()).
+unsigned long calStartMs = 0;
 
 // Estatísticas
 unsigned long loopCount = 0;
@@ -324,6 +336,70 @@ void updateDemoTarget() {
   calculateServoAngles(cx, cy, targetPan, targetTilt);
 }
 
+// ==================== CALIBRATION MODE ====================
+
+void updateCalibrationDisplay(const CalibrationPose& pose, int index) {
+  display.clearDisplay();
+  display.setTextSize(1);
+  display.setTextColor(SSD1306_WHITE);
+  display.setCursor(0, 0);
+  display.println("CALIBRATION");
+  display.drawFastHLine(0, 10, SCREEN_WIDTH, SSD1306_WHITE);
+
+  display.setCursor(0, 14);
+  display.print("Pose ");
+  display.print(index + 1);
+  display.print("/");
+  display.print(CAL_POSE_COUNT);
+  display.print(": ");
+  display.println(pose.name);
+
+  display.setCursor(0, 26);
+  display.print("Goal ");
+  display.print(pose.pan, 1);
+  display.print(" / ");
+  display.print(pose.tilt, 1);
+
+  display.setCursor(0, 48);
+  display.print("Pan:  ");
+  display.print(currentPan, 1);
+  display.print((char)247); // degree sign
+  display.setCursor(0, 56);
+  display.print("Tilt: ");
+  display.print(currentTilt, 1);
+  display.print((char)247);
+
+  display.display();
+}
+
+// One loop() step of the calibration sweep (CALIBRATION_MODE 1): ramp both
+// servos toward the scheduled pose at CAL_SPEED. No tracking, no PID.
+void calibrationStep(float dt) {
+  int index = calibrationPoseIndex((uint32_t)(millis() - calStartMs), CAL_HOLD_MS);
+  CalibrationPose pose = calibrationPose(index, PAN_MIN, PAN_MAX, PAN_CENTER,
+                                         TILT_MIN, TILT_MAX, TILT_CENTER);
+
+  currentPan = stepToward(currentPan, pose.pan, CAL_SPEED * dt);
+  currentTilt = stepToward(currentTilt, pose.tilt, CAL_SPEED * dt);
+  servoPan.write(currentPan);
+  servoTilt.write(currentTilt);
+
+  static int lastIndex = -1;
+  if (index != lastIndex) {
+    lastIndex = index;
+    Serial.printf("[CAL] pose %d/%d %s: pan %.1f tilt %.1f\n",
+                  index + 1, CAL_POSE_COUNT, pose.name, pose.pan, pose.tilt);
+  }
+  setLEDs(false, true, false);  // Yellow: calibration sweep
+
+  static unsigned long lastDisplay = 0;
+  unsigned long now = millis();
+  if (now - lastDisplay >= 200) {
+    lastDisplay = now;
+    updateCalibrationDisplay(pose, index);
+  }
+}
+
 // ==================== MODO REAL (HTTP) ====================
 
 bool fetchState() {
@@ -453,7 +529,10 @@ void setup() {
   }
   
   // WiFi (apenas modo real)
-  if (!DEMO_MODE) {
+  if (CALIBRATION_MODE) {
+    Serial.printf("[CAL] Calibration sweep: %d poses, %d ms each, %.1f deg/s; no tracking\n",
+                  CAL_POSE_COUNT, CAL_HOLD_MS, CAL_SPEED);
+  } else if (!DEMO_MODE) {
     connectWiFi();
   } else {
     tracking.demoMode = true;
@@ -473,6 +552,7 @@ void setup() {
   Serial.println("[INFO] Setup completo. Loop principal iniciado.");
   lastPoll = millis();
   lastMicros = micros();
+  calStartMs = millis();
 }
 
 // ==================== LOOP PRINCIPAL ====================
@@ -487,6 +567,13 @@ void loop() {
   float dt = (nowMicros - lastMicros) / 1000000.0f;
   lastMicros = nowMicros;
   if (dt > PID_MAX_DT) dt = PID_MAX_DT;
+
+  // Calibration sweep: no polling, no tracking (see calibrationStep()).
+  if (CALIBRATION_MODE) {
+    calibrationStep(dt);
+    delay(10);
+    return;
+  }
   
   // Polling do estado (demo ou HTTP)
   if (now - lastPoll >= POLL_INTERVAL) {
