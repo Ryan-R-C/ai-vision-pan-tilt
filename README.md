@@ -20,6 +20,8 @@ A computer vision project that tracks people and objects with YOLO + pose estima
 └─────────────────────────────────────┘                    └───────────────────────┘
 ```
 
+![What the ESP32 does every 100 ms: it reads the target with GET /state (500 ms timeout), turns it into angles (pan = 90 + (cx - 0.5) x 110, tilt = 90 + (0.5 - cy) x 80), runs a PID per axis (Kp 8, Ki 1.5, Kd 0.1, up to 120 deg/s), clamps to pan 20-160 and tilt 30-150 and moves the servos; after 2 s without a target it holds the last angle for 3 s, then returns to center at 30 deg/s, and the LEDs show each state](docs/assets/firmware.png)
+
 ## Stack
 
 - **Vision bridge** (`vision_bridge.py`): Python 3.10+ (CI tests 3.10 and 3.12; `.python-version` pins 3.12), OpenCV, Ultralytics YOLO11 (PyTorch), Flask.
@@ -91,6 +93,8 @@ With the bridge running, open <http://localhost:8000/dashboard>. It shows the li
 2. Copy `sketch.ino`, `diagram.json` and `libraries.txt` into the project, and add `pid_controller.h` and `target_loss.h` as new files (the sketch does not compile without them).
 3. Keep `#define DEMO_MODE 1` for a standalone simulation. With `#define DEMO_SIMULATE_LOSS 1` the synthetic target disappears for 9 s of every 20 s, so you can watch the hold and the return to center.
 4. Press **Play**: the servos follow a synthetic target moving in a figure-8.
+
+![Circuit in Wokwi, from diagram.json: the ESP32 DevKitC v4 drives the pan servo on GPIO 18 and the tilt servo on GPIO 19, the SSD1306 OLED over I2C on GPIO 21 (SDA) and 22 (SCL), and the green, yellow and red LEDs on GPIO 25, 26 and 27 through 220 ohm resistors](docs/assets/circuit.png)
 
 ### 5. Integration (real tracking → virtual ESP32)
 
