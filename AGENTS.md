@@ -9,7 +9,7 @@ AI Vision Pan/Tilt: a Python "vision bridge" runs YOLO11 detection + pose estima
 ## Layout
 
 - `vision_bridge.py` - the whole Python side: `VisionBridge` (capture, YOLO, target selection, Flask routes) and the CLI (`parse_args`, `main`).
-- `dashboard/index.html` - single static page with inline `<script>`, served at `/dashboard`; polls `/state`, shows `/video_feed`, locks/unlocks targets.
+- `dashboard/index.html` - single static page with inline `<script>`, served at `/dashboard`; polls `/state`, shows `/video_feed`, locks/unlocks targets (detection list, or clickable boxes over the video).
 - `sketch.ino` - ESP32 firmware (Arduino C++). `diagram.json` - Wokwi circuit. `libraries.txt` - Arduino libraries for Wokwi.
 - `pid_controller.h` - the firmware's PID controller (plain C++, no Arduino dependency), included by `sketch.ino`; see `docs/pid-control.md`.
 - `target_loss.h` - the firmware's target loss/recovery logic (tracking -> holding -> returning to center, demo loss cycle; plain C++, no Arduino dependency), included by `sketch.ino`; see "Target Loss and Recovery" in `docs/architecture.md`.
@@ -18,6 +18,7 @@ AI Vision Pan/Tilt: a Python "vision bridge" runs YOLO11 detection + pose estima
 - `test_dashboard_signal_loss.py` - runs the dashboard's inline script in Node against a scripted `/state`; skipped when `node` is missing.
 - `test_dashboard_targets.py` - same Node approach for the dashboard's multi-target list (row content, order, lock/unlock buttons).
 - `test_dashboard_aim.py` - same Node approach for the dashboard's "Aim at" selector (`PUT /aim/<part>`).
+- `test_dashboard_click_to_lock.py` - same Node approach for click-to-lock on the video (box placement under `object-fit: contain`, lock/unlock on click, overlay cleared on signal loss, feed error and for remote viewers).
 - `test_aim_point.py` - `aim_point()`: the aim point from pose keypoints (part to keypoints, confidence threshold, fallback to the box center).
 - `test_aim_hold.py` - `AimHold`: the brief hold of the aim offset relative to the box when the part's keypoints are unsure (`AIM_HOLD_S`, expiry, track/part change, flicker).
 - `test_validation.py` - quick logic checks (coordinate conversion, JSON shape, smoothing, servo limits); also runnable as a script.

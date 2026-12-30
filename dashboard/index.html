@@ -11,8 +11,14 @@
         @media (min-width: 900px) { .container { grid-template-columns: 3fr 1fr; } }
         
         .video-panel { background: #1e293b; border-radius: 0.75rem; padding: 1rem; border: 1px solid #334155; position: relative; }
-        .video-wrapper { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 0.5rem; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+        .video-wrapper { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 0.5rem; display: flex; align-items: center; justify-content: center; overflow: hidden; }
         .video-wrapper img { width: 100%; height: 100%; object-fit: contain; }
+        /* Clickable boxes over the video; only the boxes take clicks. */
+        .video-overlay { position: absolute; inset: 0; pointer-events: none; }
+        .bbox-hit { position: absolute; pointer-events: auto; cursor: pointer; outline: 2px solid #22d3ee; background: rgba(34, 211, 238, 0.08); border-radius: 2px; }
+        .bbox-hit:hover { background: rgba(34, 211, 238, 0.2); }
+        .bbox-hit.locked { outline: 3px solid #f59e0b; background: rgba(245, 158, 11, 0.12); }
+        .bbox-hit.locked:hover { background: rgba(245, 158, 11, 0.25); }
         .video-empty { color: #94a3b8; font-size: 1.1rem; }
         
         .header { display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem; }
@@ -52,8 +58,9 @@
                 </div>
             </div>
             <div class="video-wrapper">
-                <img id="camera-feed" alt="Camera feed" style="display: none;" onerror="this.style.display='none'; document.getElementById('video-empty').style.display='block';">
+                <img id="camera-feed" alt="Camera feed" style="display: none;" onerror="onFeedError()">
                 <div class="video-empty" id="video-empty">Waiting for stream...</div>
+                <div class="video-overlay" id="video-overlay" style="display: none;"></div>
             </div>
         </div>
 
@@ -92,9 +99,11 @@
             cameraFeed: document.getElementById('camera-feed'),
             videoEmpty: document.getElementById('video-empty'),
             aimPart: document.getElementById('aim-part'),
+            videoOverlay: document.getElementById('video-overlay'),
         };
         let currentLockedId = null;
         let primaryId = null;
+        let lastState = null;  // kept so a window resize can redraw the boxes
 
         function updateState(state) {
             els.fpsBadge.textContent = `FPS: ${state.fps}`;
@@ -116,6 +125,75 @@
             els.btnUnlock.disabled = !isLocked;
 
             renderDetections(state.detections || [], primaryId, state.locked_track_id);
+            renderOverlay(state);
+        }
+
+        // Where an image of imgW x imgH lands inside a box of boxW x boxH under
+        // CSS `object-fit: contain`: scaled to fit, centered, aspect kept.
+        // null when any size is missing or zero.
+        function fitContain(boxW, boxH, imgW, imgH) {
+            if (![boxW, boxH, imgW, imgH].every(v => Number.isFinite(v) && v > 0)) return null;
+            const scale = Math.min(boxW / imgW, boxH / imgH);
+            const width = imgW * scale;
+            const height = imgH * scale;
+            return { left: (boxW - width) / 2, top: (boxH - height) / 2, width, height };
+        }
+
+        // A normalized [x1, y1, x2, y2] bbox (docs/api.md) as a pixel rect
+        // inside the displayed image rect `fit`, clamped to the image.
+        function bboxToRect(bbox, fit) {
+            if (!fit || !Array.isArray(bbox) || bbox.length !== 4 ||
+                !bbox.every(v => typeof v === 'number' && Number.isFinite(v))) return null;
+            const [x1, y1, x2, y2] = bbox.map(v => Math.min(1, Math.max(0, v)));
+            return {
+                left: fit.left + x1 * fit.width,
+                top: fit.top + y1 * fit.height,
+                width: Math.max(0, x2 - x1) * fit.width,
+                height: Math.max(0, y2 - y1) * fit.height,
+            };
+        }
+
+        function clearOverlay() {
+            if (!els.videoOverlay) return;
+            els.videoOverlay.innerHTML = '';
+            els.videoOverlay.style.display = 'none';
+        }
+
+        // One clickable box per detection that is in view and has a track id
+        // and a bbox, over the image as the browser draws it (letterboxed by
+        // object-fit: contain). Clicking a box locks that track; clicking the
+        // locked one unlocks. Nothing is drawn while there is no video: remote
+        // viewers, a hidden or failed feed, or a size that is not known yet.
+        function renderOverlay(state) {
+            lastState = state;
+            if (!els.videoOverlay) return;
+            clearOverlay();
+            const feed = els.cameraFeed;
+            if (videoIsRemote || !feed || feed.style.display === 'none') return;
+            const fit = fitContain(feed.clientWidth, feed.clientHeight,
+                feed.naturalWidth || state.frame_width,
+                feed.naturalHeight || state.frame_height);
+            const locked = state.locked_track_id;
+            (state.detections || []).forEach(det => {
+                if (!det || det.present === false) return;
+                if (det.track_id === null || det.track_id === undefined) return;
+                const r = bboxToRect(det.bbox, fit);
+                if (!r) return;
+                const isThisLocked = locked !== null && locked !== undefined && det.track_id === locked;
+                const box = document.createElement('div');
+                box.className = 'bbox-hit' + (isThisLocked ? ' locked' : '');
+                box.title = `${isThisLocked ? 'Unlock' : 'Lock'} #${det.track_id}`;
+                box.style.left = `${r.left}px`;
+                box.style.top = `${r.top}px`;
+                box.style.width = `${r.width}px`;
+                box.style.height = `${r.height}px`;
+                box.onclick = (event) => {
+                    event.stopPropagation();
+                    return isThisLocked ? unlockTarget() : lockTargetById(det.track_id);
+                };
+                els.videoOverlay.appendChild(box);
+            });
+            if (els.videoOverlay.children.length > 0) els.videoOverlay.style.display = 'block';
         }
 
         // Locked target first, then the auto-selected one, then by confidence.
@@ -220,10 +298,19 @@
             els.cameraFeed.src = '/video_feed?t=' + Date.now();
         }
 
+        // The <img> lost its stream: hide it, and the boxes drawn over it.
+        function onFeedError() {
+            els.cameraFeed.style.display = 'none';
+            els.videoEmpty.style.display = 'block';
+            clearOverlay();
+        }
+
         function showOffline(message) {
             online = false;
             lastFrameTs = null;
             primaryId = null;
+            lastState = null;
+            clearOverlay();
             els.targetStatus.textContent = message;
             els.targetStatus.style.color = '#ef4444';
             els.targetId.textContent = '--';
@@ -243,7 +330,10 @@
                 els.targetStatus.style.color = '#22c55e';
                 const feedClosed = lastFrameTs !== null &&
                     state.timestamp - lastFrameTs > STREAM_TIMEOUT_S;
-                if (!online || feedClosed) startVideo();
+                if (!online || feedClosed) {
+                    startVideo();
+                    renderOverlay(state);  // the feed is visible now, so draw the boxes on this poll too
+                }
                 online = true;
                 lastFrameTs = state.timestamp;
             } catch {
@@ -293,6 +383,11 @@
 
         function toggleLock() {
             if (primaryId !== null) lockTargetById(primaryId);
+        }
+
+        // The image is resized with the window; redraw the boxes to match.
+        if (typeof window !== 'undefined' && window.addEventListener) {
+            window.addEventListener('resize', () => { if (lastState) renderOverlay(lastState); });
         }
 
         setInterval(pollState, 500);
