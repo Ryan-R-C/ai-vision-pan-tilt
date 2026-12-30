@@ -83,7 +83,7 @@ Full reference: [docs/api.md](docs/api.md).
 
 ### 3. Open the dashboard
 
-With the bridge running, open <http://localhost:8000/dashboard>. It shows the live video, the detections and the primary target, and lets you lock or release a target. Its "Aim at" selector switches the aim part (`PUT /aim/<part>`), and the target card shows the part in use. When the camera signal drops it clears the stale view and reopens the video stream once frames come back.
+With the bridge running, open <http://localhost:8000/dashboard>. It shows the live video, the detections and the primary target, and lets you lock or release a target, from the detection list or by clicking the target's box on the video (click the locked box to release it). Its "Aim at" selector switches the aim part (`PUT /aim/<part>`), and the target card shows the part in use. When the camera signal drops it clears the stale view and reopens the video stream once frames come back.
 
 ### 4. ESP32 simulation (Wokwi)
 
@@ -135,6 +135,7 @@ ai-vision-pan-tilt/
 ├── test_vision_bridge.py          # Flask API tests (pytest)
 ├── test_dashboard_signal_loss.py  # Dashboard signal-loss tests (pytest + Node)
 ├── test_dashboard_aim.py          # Dashboard aim selector tests (pytest + Node)
+├── test_dashboard_click_to_lock.py # Dashboard click-to-lock on the video (pytest + Node)
 ├── test_aim_point.py              # Aim point from pose keypoints (pytest)
 ├── test_aim_hold.py               # Brief hold of the aim offset when keypoints are unsure (pytest)
 ├── test_validation.py             # Quick logic checks (coordinates, JSON, smoothing, limits)
@@ -236,7 +237,7 @@ tilt = 90 + (0.5 - cy) * 80;   // 80° vertical FOV (inverted Y)
 ## Roadmap
 
 - [x] Real-time visualization dashboard
-- [x] Manual target lock via the web dashboard
+- [x] Manual target lock via the web dashboard (detection list or click a box on the video)
 - [x] Multi-target selection UI (detection list in the dashboard: lock or unlock any tracked target)
 - [x] Keypoint-based tracking (follow a specific body part: `--aim` or the dashboard's "Aim at" selector)
 - [x] PID controller for smoother physical movement (see [docs/pid-control.md](docs/pid-control.md))
