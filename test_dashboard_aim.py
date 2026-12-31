@@ -133,3 +133,56 @@ def test_get_aim_is_requested_once_at_load():
     fetched = steps[-1]["fetched"]
     assert fetched.count("/aim") == 1
     assert fetched.count("/state") == 4
+
+
+# The bridge is down when the page loads, so the GET /aim at load fails.
+# Once the server answers again, the page reads GET /aim one more time.
+
+def test_selector_read_again_when_the_server_comes_back():
+    steps = run_dashboard(["down", "down", NO_SIGNAL, NO_SIGNAL],
+                          aim_response=["down", aim("head")])
+    assert steps[0]["status"] == "Server offline"
+    assert steps[-1]["aim"] == "head"
+    assert steps[-1]["status"] == "Camera signal lost"
+
+
+def test_get_aim_retried_once_per_recovery_not_on_every_poll():
+    steps = run_dashboard(["down", "down", NO_SIGNAL, NO_SIGNAL, NO_SIGNAL],
+                          aim_response=["down", aim("hips")])
+    fetched = steps[-1]["fetched"]
+    assert fetched.count("/aim") == 2  # at load, then once when the server is back
+    assert steps[-1]["aim"] == "hips"
+
+
+def test_no_retry_while_the_server_stays_down():
+    steps = run_dashboard(["down", "down", "down"], aim_response=["down", aim("head")])
+    assert steps[-1]["fetched"].count("/aim") == 1
+    assert steps[-1]["aim"] == "body"
+
+
+def test_no_retry_after_get_aim_already_succeeded():
+    steps = run_dashboard([NO_SIGNAL, "down", NO_SIGNAL, NO_SIGNAL],
+                          aim_response=aim("head"))
+    assert steps[-1]["fetched"].count("/aim") == 1
+    assert steps[-1]["aim"] == "head"
+
+
+def test_state_answer_wins_over_the_retried_get_aim():
+    with_aim = json.loads(json.dumps(LIVE))
+    with_aim["body"]["aim_part"] = "shoulders"
+    steps = run_dashboard(["down", with_aim, with_aim], aim_response=["down", aim("head")])
+    assert steps[-1]["aim"] == "shoulders"
+
+
+def test_failed_retry_not_repeated_on_every_poll():
+    steps = run_dashboard(["down", NO_SIGNAL, NO_SIGNAL, NO_SIGNAL],
+                          aim_response=["down", {"status": 500, "body": {}}])
+    assert steps[-1]["fetched"].count("/aim") == 2
+
+
+def test_no_retry_once_state_gave_aim():
+    with_aim = json.loads(json.dumps(LIVE))
+    with_aim["body"]["aim_part"] = "shoulders"
+    steps = run_dashboard([with_aim, "down", with_aim, with_aim],
+                          aim_response={"status": 500, "body": {}})
+    assert steps[-1]["fetched"].count("/aim") == 1
