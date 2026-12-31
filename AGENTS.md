@@ -75,6 +75,10 @@ ESP32 simulation (manual, in the browser): open a new Wokwi ESP32 project (https
 
 ## Workflow
 
-- One branch per task, one pull request per branch, targeting `main` (the working branch; the GitHub default branch `master` holds only the initial commit).
+- One branch per task, one pull request per branch. `main` is the working branch; the GitHub default branch `master` holds only the initial commit.
+- Pull requests are stacked: the first one targets `main`, and each new one branches from, and targets, the branch of the previous pull request that is still open. Each description states its position and the merge order, e.g. "Stack: 2 of 3, base #31; merge #31 first, then switch this PR's base to `main`".
+- The repository does not delete head branches on merge, so a stacked pull request whose base was merged would land on the old branch. Right after a base pull request is merged, switch the next one's base to `main` and check its CI and conflicts again. If a pull request did land on an old branch, open a pull request from that branch to `main` to bring it over.
 - Never push directly to `main`, and never merge: the owner merges.
-- Definition of done: CI (`Python Tests`) is green on the pull request.
+- Definition of done: CI (`Python Tests`) is green and the pull request has no conflict with its base. Only then present it for merge.
+- Work as a small team: a planner designs the step, an implementer writes it test-first, a reviewer checks it (and tries mutations) before the pull request is opened.
+- Decisions that belong to the owner (merges, spec approval, hardware calibration, demo recordings) are listed for the owner, never taken.

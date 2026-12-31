@@ -5,8 +5,25 @@
 ## Claude-specific notes
 
 - `AGENTS.md` is the source of the rules; change rules there, not here.
+- Talk to the owner in Portuguese; everything committed stays in English (see Conventions in `AGENTS.md`).
 - Run `pytest` before you say a change works; the dashboard tests need `node` and are skipped without it, so say so if it was missing.
 - `vision_bridge.py --source ...` needs a real camera or video file and downloads model weights on first run; in a sandbox without either, rely on the tests and say what you could not run.
+
+## Session memory
+
+- `.claude/MEMORY.md` is plain text and is committed: the current plan step, the next step, the open pull requests with their merge order, and the owner's decisions (taken and pending). Cloud sessions lose whatever is not in the repository.
+- Read it at the start of every session, before any other work, and check it against GitHub (what actually landed in `main`).
+- Update it at the end of every plan step, in the same pull request as the step or in the next one of the stack.
+
+## Orchestration with worktrees
+
+- The main session coordinates and reviews; it does not write the feature itself. Each task goes to subagents in an isolated git worktree (the Agent tool with `isolation: "worktree"`): one worktree and one branch per task, stacked as the Workflow in `AGENTS.md` says.
+- The roles are the planner, implementer and reviewer of the Workflow in `AGENTS.md`; the implementer works in the worktree. At most two subagents at a time.
+- The main session verifies the result itself (`pytest`, `ruff check --isolated --select E4,E7,E9,F .`, hashes), commits, pushes, opens the pull request and checks its CI.
+
+## Compaction
+
+- After each plan step (pull request open, CI green, `.claude/MEMORY.md` updated), compact the session (`/compact`) with a summary focused on the next step. The memory file, not the conversation, is what carries the work forward.
 
 ## Trama (trama-agent plugin)
 
@@ -16,7 +33,7 @@ This repository adopted Trama in `ADOPTION` mode (`.trama/config.toml`). With th
 - **Gates:** only the owner types `/trama-agent:approve spec docs/spec/02-rules.md` and `/trama-agent:approve plan <plan>`. No session runs `trama approve` or edits `.trama/approvals/`.
 - **Sources:** rules in `AGENTS.md` and `docs/api.md`, indexed with their hashes in `docs/spec/02-rules.md`. Plan: the "Roadmap" section of `README.md`. Changed a rule? Update its hash in the same commit; that reopens the spec gate.
 - **Plan:** when Trama calls `trama-agent:plan`, turn only the next piece of the roadmap into tasks in `docs/plans/`. Do not replan the project.
-- **Implement:** a task, or a card in Approved or In Progress, is implemented as the "Workflow" in `AGENTS.md` says: one branch and one PR per task, targeting `main`, no merge, CI green. Do not use `trama-agent:implement`, which generates Python skeletons in the Trama scaffold format.
+- **Implement:** a task, or a card in Approved or In Progress, is implemented as the "Workflow" in `AGENTS.md` says: one branch and one PR per task, stacked with the merge order in the description, no merge, CI green. Do not use `trama-agent:implement`, which generates Python skeletons in the Trama scaffold format.
 - **Architecture:** ADR `docs/adr/0001` points to the decisions that already exist; do not call `trama-agent:architecture` to redesign.
 - **Without the CLI:** if `uv run trama` fails (CLI not installed), follow `AGENTS.md` and this file as before and tell the owner. Never treat a gate as approved.
 - **Review:** `ruff check --isolated --select E4,E7,E9,F .` and `pytest`, then the PR's CI; then `trama-agent:review <ID>` writes `docs/reviews/<ID>.md`.
