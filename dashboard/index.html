@@ -323,7 +323,14 @@
 
         async function pollState() {
             try {
-                const r = await fetch('/state');
+                let r;
+                try {
+                    r = await fetch('/state');
+                } catch (err) {
+                    serverWasDown = true;  // only an unreachable server, not a bad answer
+                    throw err;
+                }
+                retryAimIfServerCameBack();
                 if (!r.ok) return showOffline('Camera signal lost');
                 const state = await r.json();
                 updateState(state);
@@ -349,18 +356,29 @@
         // Set once the selector holds a value newer than GET /aim can give:
         // a /state answer with aim_part, or the user's own choice.
         let aimKnown = false;
+        // GET /aim answered. Until then, if the server was unreachable (at load
+        // or later), loadAim() runs once more on the first poll that reaches it.
+        let aimLoaded = false;
+        let serverWasDown = false;
 
         async function loadAim() {
             try {
                 const r = await fetch('/aim');
                 if (!r.ok) return;
                 const aim = await r.json();
+                aimLoaded = true;
                 if (els.aimPart && !aimKnown && aim && typeof aim.aim_part === 'string') {
                     els.aimPart.value = aim.aim_part;
                 }
             } catch {
-                // Server offline: pollState() reports it.
+                serverWasDown = true;  // Server offline: pollState() reports it.
             }
+        }
+
+        function retryAimIfServerCameBack() {
+            if (!serverWasDown) return;
+            serverWasDown = false;
+            if (!aimLoaded && !aimKnown) loadAim();
         }
 
         // Poll right after a lock change so the list updates without waiting

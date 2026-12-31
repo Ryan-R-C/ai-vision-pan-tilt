@@ -35,6 +35,7 @@ page['camera-feed'] = Object.assign(el(), { src: process.argv[2] });
 global.location = { hostname: process.argv[3] };  // where the page was opened from
 // GET /aim has its own fixed answer and does not use up a scripted /state.
 const aimResponse = JSON.parse(process.argv[4]);
+let aimCall = 0;
 // The selector starts with the HTML's default option.
 page['aim-part'] = Object.assign(el(), { value: 'body' });
 global.setInterval = () => 0;  // polls are driven by hand below, 500 ms apart
@@ -44,7 +45,10 @@ let call = 0;
 const fetched = [];
 global.fetch = async (url) => {
   fetched.push(String(url));
-  const r = String(url).startsWith('/aim') ? aimResponse
+  // GET /aim takes a fixed response, or the next of a list (the last repeats).
+  const r = String(url).startsWith('/aim')
+    ? (Array.isArray(aimResponse) ? aimResponse[Math.min(aimCall++, aimResponse.length - 1)]
+                                  : aimResponse)
     : responses[Math.min(call++, responses.length - 1)];
   if (r === 'down') throw new TypeError('Failed to fetch');
   return { ok: r.status === 200, status: r.status, json: async () => r.body };
@@ -98,7 +102,8 @@ def aim(part="body"):
 
 def run_dashboard(responses, hostname="localhost", aim_response=None):
     """Each /state request takes the next scripted response (the last one
-    repeats); GET /aim always gets `aim_response` (default: aim part body)."""
+    repeats); GET /aim gets `aim_response` (default: aim part body), or, if
+    it is a list, the next item of it on each request (the last repeats)."""
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
