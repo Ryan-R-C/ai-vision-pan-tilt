@@ -570,40 +570,44 @@ class VisionBridge:
         self._running = True
         print(f"[INFO] Starting processing loop at {self.host}:{self.port}")
 
-        rewound = False
-        while self._running:
-            ret, frame = self.cap.read()
-            if not ret:
-                print("[WARN] End of stream or read error")
-                if self._is_file_source():
-                    if rewound:
-                        print("[ERROR] Video file yields no frames, stopping.")
-                        break
-                    # Video file - restart from the first frame
-                    self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-                    rewound = True
-                    continue
-                # Webcam or stream - reopen it instead of giving up
-                if not self._reconnect():
-                    break
-                continue
+        # Whatever ends the loop (stop(), a file that ran out of frames or an
+        # unhandled processing error, which propagates and is printed by the
+        # thread), GET /health must then report it as stopped.
+        try:
             rewound = False
-            self._reconnect_delay = RECONNECT_DELAY_S
+            while self._running:
+                ret, frame = self.cap.read()
+                if not ret:
+                    print("[WARN] End of stream or read error")
+                    if self._is_file_source():
+                        if rewound:
+                            print("[ERROR] Video file yields no frames, stopping.")
+                            break
+                        # Video file - restart from the first frame
+                        self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                        rewound = True
+                        continue
+                    # Webcam or stream - reopen it instead of giving up
+                    if not self._reconnect():
+                        break
+                    continue
+                rewound = False
+                self._reconnect_delay = RECONNECT_DELAY_S
 
-            self._update_fps()
-            state = self.process_frame(frame)
+                self._update_fps()
+                state = self.process_frame(frame)
 
-            ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
-            with self._state_lock:
-                self._current_state = state
-                if ok:
-                    self._latest_jpeg = buf.tobytes()
+                ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+                with self._state_lock:
+                    self._current_state = state
+                    if ok:
+                        self._latest_jpeg = buf.tobytes()
 
-            # Small sleep to avoid CPU saturation
-            time.sleep(0.001)
-
-        self._running = False
-        print("[INFO] Processing loop finished.")
+                # Small sleep to avoid CPU saturation
+                time.sleep(0.001)
+        finally:
+            self._running = False
+            print("[INFO] Processing loop finished.")
 
     def _is_file_source(self) -> bool:
         """True for a video file; False for a webcam index or a stream URL."""

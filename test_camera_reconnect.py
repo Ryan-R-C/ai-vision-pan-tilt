@@ -170,3 +170,21 @@ def test_stop_ends_the_loop_while_reconnecting(monkeypatch):
     bridge.stop()
     thread.join(2.0)
     assert not thread.is_alive()
+
+
+def test_processing_error_marks_the_loop_as_stopped(monkeypatch, sleeps):
+    # A crash in process_frame (CUDA out of memory, a cv2 error...) ends the
+    # capture thread; GET /health must then stop reporting it as running.
+    bridge, _, _ = make_bridge(monkeypatch, 0, [FakeCapture(frames=3)], stop_after=10)
+
+    def failing_process_frame(frame):
+        raise RuntimeError("CUDA out of memory")
+
+    bridge.process_frame = failing_process_frame
+
+    with pytest.raises(RuntimeError):
+        bridge.run_loop()
+
+    assert bridge._running is False
+    body = bridge.app.test_client().get("/health").json
+    assert body == {"status": "ok", "running": False}

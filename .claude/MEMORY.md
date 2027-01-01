@@ -6,7 +6,7 @@ GitHub first: what actually landed in `main`, and whether any stacked pull
 request was merged into an old branch instead. Update it at the end of
 every plan step.
 
-Last updated: 2026-12-31
+Last updated: 2027-01-01
 
 
 Plan
@@ -25,6 +25,7 @@ Done and in `main`:
   (#29, landed by #31)
 - Click a box on the video to lock/unlock (#32, landed by #33)
 - Dashboard re-reads GET /aim when the server comes back (#34)
+- Session memory, worktree orchestration, stacked-PR workflow (#35)
 
 Open roadmap item:
 - [ ] Calibration routine for physical hardware: the software (sweep and
@@ -37,9 +38,7 @@ Every roadmap item that only needs code is done.
 Open pull requests (stack and merge order)
 ------------------------------------------
 
-1. The pull request that adds this file, the CLAUDE.md sections (memory,
-   worktrees, compaction) and the AGENTS.md workflow. Branch
-   claude/modest-shannon-m98ybh-9, base `main`. Stack: 1 of 1.
+1. fix: /health reports the capture loop as stopped after a processing error. Branch claude/modest-shannon-m98ybh-10, base main. Stack: 1 of N (more stacked on it).
 
 Head branches are not deleted on merge. Switch the next pull request's
 base to `main` right after each merge.
