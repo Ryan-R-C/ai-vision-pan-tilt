@@ -105,6 +105,18 @@ def test_loop_no_longer_hardcodes_the_loss_timeout():
     assert "stepToward(" in body
 
 
+def test_fetch_state_bounds_both_connect_and_read_by_http_timeout():
+    """HTTPClient's setTimeout() bounds reads only; the TCP connect has its own
+    timeout (5 s by default), which would freeze loop() while the bridge is
+    unreachable."""
+    body = re.search(r"bool fetchState\(\) \{(.*?)\n\}", SKETCH, re.S).group(1)
+    assert "http.setConnectTimeout(HTTP_TIMEOUT);" in body
+    assert "http.setTimeout(HTTP_TIMEOUT);" in body
+    request = body.index("http.GET()")
+    assert body.index("http.setConnectTimeout(HTTP_TIMEOUT);") < request
+    assert body.index("http.setTimeout(HTTP_TIMEOUT);") < request
+
+
 def test_loop_resets_each_pid_when_its_return_ramp_arrives():
     """The harness copies this; without the reset the integral built up on
     the ramp makes the servo undershoot the center and creep back."""
