@@ -250,6 +250,11 @@ curl http://localhost:8000/health
 }
 ```
 
+`running` is `true` while the capture loop runs. It is `false` before the
+bridge starts, after it is stopped, and after the loop ended by itself: a
+video file that ran out of frames, or an unhandled processing error (the
+error is printed to the console).
+
 ---
 
 ## GET /

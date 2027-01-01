@@ -216,3 +216,14 @@ def test_state_reports_aim_held_false_normally(bridge):
     assert body["primary_target"]["aim_held"] is False
     assert set(body) == {"timestamp", "frame_width", "frame_height", "fps",
                          "locked_track_id", "aim_part", "detections", "primary_target"}
+
+
+def test_health_reports_not_running_before_start(bridge):
+    body = bridge.app.test_client().get("/health").json
+    assert body == {"status": "ok", "running": False}
+
+
+def test_health_reports_running_while_the_loop_runs(bridge):
+    bridge._running = True
+    body = bridge.app.test_client().get("/health").json
+    assert body == {"status": "ok", "running": True}
