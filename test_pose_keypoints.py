@@ -156,3 +156,57 @@ def test_missing_keypoint_confidence_is_handled():
     det = np.array([[0.0, 0.0, 1.0, 1.0]])
     matched = match_pose_keypoints(det, det, xy[None], None)
     assert matched[0][0][2] == 1.0
+
+
+# A non-finite keypoint value would make Flask write a bare NaN/Infinity into
+# /state, which is not valid JSON: the dashboard's r.json() and the ESP32's
+# parser both reject the whole response.
+
+@pytest.mark.parametrize("field, value", [(0, np.nan), (1, -np.inf), (2, np.inf), (2, np.nan)])
+def test_non_finite_keypoint_is_zeroed(field, value):
+    xy, conf = pose_inside([0.0, 0.0, 1.0, 1.0])
+    xy, conf = xy[None].copy(), conf[None].copy()
+    if field < 2:
+        xy[0, 3, field] = value
+    else:
+        conf[0, 3] = value
+    det = np.array([[0.0, 0.0, 1.0, 1.0]])
+    clean = match_pose_keypoints(det, det, *(pose_inside([0.0, 0.0, 1.0, 1.0])[i][None]
+                                             for i in (0, 1)))
+    matched = match_pose_keypoints(det, det, xy, conf)
+    assert len(matched[0]) == N_KPTS
+    assert matched[0][3] == [0.0, 0.0, 0.0]
+    assert matched[0][:3] + matched[0][4:] == clean[0][:3] + clean[0][4:]
+
+
+def _reject_constant(name):
+    raise ValueError(f"invalid JSON constant {name}")
+
+
+def test_state_stays_valid_json_with_a_non_finite_keypoint(bridge):
+    import json
+
+    box = [0.2, 0.1, 0.4, 0.9]
+    xy, conf = pose_inside(box)
+    xy[0, 0] = np.nan      # nose x (a head keypoint)
+    conf[1] = np.inf       # left eye confidence
+    det = FakeResult(FakeBoxes([box], [0.9], [0], [7]))
+    pose = FakeResult(FakeBoxes([box], [0.9], [0]),
+                      FakeKeypoints(xy[None], conf[None]))
+    bridge.model_det = FakeDetModel(det)
+    bridge.model_pose = FakePoseModel(pose)
+    bridge._current_state = bridge.process_frame(np.zeros((480, 640, 3), dtype=np.uint8))
+
+    client = bridge.app.test_client()
+    client.put("/aim/head")
+    response = client.get("/state")
+    assert response.status_code == 200
+    body = json.loads(response.get_data(as_text=True), parse_constant=_reject_constant)
+    target = body["primary_target"]
+    assert target["keypoints"][0] == [0.0, 0.0, 0.0]
+    assert target["keypoints"][1] == [0.0, 0.0, 0.0]
+    # The zeroed keypoints have conf 0 < 0.5, so the head aim uses the
+    # remaining head keypoints (2, 3, 4), as it did before.
+    expected = np.average(np.asarray(target["keypoints"])[[2, 3, 4], :2], axis=0)
+    assert target["aim"] == "head"
+    assert (target["cx"], target["cy"]) == pytest.approx(tuple(expected))

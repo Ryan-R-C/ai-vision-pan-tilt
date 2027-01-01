@@ -74,7 +74,7 @@ Returns current tracking state as JSON.
 | `track_id` | int | - | Persistent unique ID |
 | `cx` | float | 0.0-1.0 | Normalized center X |
 | `cy` | float | 0.0-1.0 | Normalized center Y |
-| `keypoints` | array/null | - | 17x [x, y, conf] (pose only); `null` when no pose matched the track |
+| `keypoints` | array/null | - | 17x [x, y, conf] (pose only); `null` when no pose matched the track. A keypoint the model returns with a non-finite value is sent as `[0, 0, 0]`, so the JSON stays valid |
 | `bbox` | array | 0.0-1.0 | [x1, y1, x2, y2] normalized corners |
 
 ### Errors

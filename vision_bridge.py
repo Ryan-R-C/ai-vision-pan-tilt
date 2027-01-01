@@ -64,6 +64,7 @@ def match_pose_keypoints(
     Returns {detection index: [[x, y, conf], ...]}. Each pose goes to at most
     one detection and each detection gets at most one pose, best overlap
     first; pairs below min_iou and detections outside person_mask get none.
+    A keypoint with a non-finite x, y or conf becomes [0.0, 0.0, 0.0].
     """
     if len(det_boxes) == 0 or len(pose_boxes) == 0:
         return {}
@@ -76,10 +77,12 @@ def match_pose_keypoints(
     matched: Dict[int, List[List[float]]] = {}
     while iou.size and iou.max() >= min_iou:
         d, p = np.unravel_index(np.argmax(iou), iou.shape)
-        matched[int(d)] = [
+        kpts = [
             [float(pose_xy[p, j, 0]), float(pose_xy[p, j, 1]), float(pose_conf[p, j])]
             for j in range(pose_xy.shape[1])
         ]
+        # NaN/inf would make /state invalid JSON: send such a point as unseen.
+        matched[int(d)] = [k if _finite_keypoint(k) else [0.0, 0.0, 0.0] for k in kpts]
         iou[d, :] = 0.0
         iou[:, p] = 0.0
     return matched
