@@ -37,3 +37,6 @@ wokwi-simulation-data/
 
 # YOLO model files (regenerate or download as needed)
 *.pt
+
+# Agent worktrees (see CLAUDE.md)
+.claude/worktrees/
