@@ -4,7 +4,7 @@ The project's rules existed before Trama and stay where they are. This file is w
 
 | Source | Contents | sha256 at approval |
 | --- | --- | --- |
-| `AGENTS.md` | rules, commands, consistency points, conventions and workflow | `b438dfc4adff76429d4cb7fdc0330ee108b41ddf14f2e205b84c2e8c29ad369f` |
-| `docs/api.md` | `/state` JSON contract | `ab5bf179505f98bd59cb3d194b00119c26c2d3174f15cbe9689f77ce206109b4` |
+| `AGENTS.md` | rules, commands, consistency points, conventions and workflow | `feebddb8cdd4b4005871e7f2c13bbd7cd9f8f205eca6d377fdfe566c4f4fd254` |
+| `docs/api.md` | `/state` JSON contract | `05db5e544e851e5bc9cc21d1deffbc6a824ea30268d0c304c1d49e59a27a3a87` |
 
 Changed a source? Update its hash here in the same commit (`sha256sum <file>`). The spec approval stops being valid until the owner approves again, which is the point: no new rule gets in without the gate.

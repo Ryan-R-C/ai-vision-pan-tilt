@@ -15,10 +15,14 @@ AI Vision Pan/Tilt: a Python "vision bridge" runs YOLO11 detection + pose estima
 - `target_loss.h` - the firmware's target loss/recovery logic (tracking -> holding -> returning to center, demo loss cycle; plain C++, no Arduino dependency), included by `sketch.ino`; see "Target Loss and Recovery" in `docs/architecture.md`.
 - `calibration.h` - the firmware's servo calibration sweep (`CALIBRATION_MODE 1`: fixed, looping schedule of center and limit poses; plain C++, no Arduino dependency), included by `sketch.ino`; see Step 7 of `docs/calibration.md`.
 - `test_vision_bridge.py` - Flask API tests (no models loaded; uses dummy model paths).
+- `test_api_docs.py` - checks that `docs/api.md` keeps up with the HTTP API in `vision_bridge.py` (routes, `/state` fields, error bodies) and that this file and the README name every test file; reads the files as text.
+- `test_camera_reconnect.py` - what the capture loop does when the source stops giving frames (webcam/RTSP reopened with a growing wait, video file looped back to its first frame, `stop()` while waiting); capture device and models faked.
+- `test_pose_keypoints.py` - pose keypoints reach the matching tracked detection, paired by box overlap (the pose model is not tracked); fake model results, no models needed.
 - `test_dashboard_signal_loss.py` - runs the dashboard's inline script in Node against a scripted `/state`; skipped when `node` is missing.
 - `test_dashboard_targets.py` - same Node approach for the dashboard's multi-target list (row content, order, lock/unlock buttons).
 - `test_dashboard_aim.py` - same Node approach for the dashboard's "Aim at" selector (`PUT /aim/<part>`).
 - `test_dashboard_click_to_lock.py` - same Node approach for click-to-lock on the video (box placement under `object-fit: contain`, lock/unlock on click, overlay cleared on signal loss, feed error and for remote viewers).
+- `test_dashboard_remote_viewer.py` - same Node approach for the dashboard opened from another machine (`/video_feed` answers 403 off the server machine): the page says the video is local-only and never requests it.
 - `test_aim_point.py` - `aim_point()`: the aim point from pose keypoints (part to keypoints, confidence threshold, fallback to the box center).
 - `test_aim_hold.py` - `AimHold`: the brief hold of the aim offset relative to the box when the part's keypoints are unsure (`AIM_HOLD_S`, expiry, track/part change, flicker).
 - `test_validation.py` - quick logic checks (coordinate conversion, JSON shape, smoothing, servo limits); also runnable as a script.

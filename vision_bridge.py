@@ -434,7 +434,7 @@ class VisionBridge:
         return "object"
 
     def _select_primary_target(self, detections: List[Detection]) -> Optional[Detection]:
-        """Select primary target: manual lock-on > largest person > highest confidence."""
+        """Select primary target: manual lock-on > most confident person > most confident detection."""
         if not detections:
             return None
 
@@ -573,7 +573,7 @@ class VisionBridge:
         self._running = True
         print(f"[INFO] Starting processing loop at {self.host}:{self.port}")
 
-        # Whatever ends the loop (stop(), a file that ran out of frames or an
+        # Whatever ends the loop (stop(), a file that yields no frames or an
         # unhandled processing error, which propagates and is printed by the
         # thread), GET /health must then report it as stopped.
         try:

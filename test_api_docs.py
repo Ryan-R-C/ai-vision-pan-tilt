@@ -1,6 +1,7 @@
-"""Checks that docs/api.md keeps up with the HTTP API in vision_bridge.py.
+"""Checks that docs/api.md keeps up with the HTTP API in vision_bridge.py,
+and that AGENTS.md and README.md name every test file.
 
-Reads vision_bridge.py as text, so it needs neither Flask nor OpenCV and
+Reads the files as text, so it needs neither Flask nor OpenCV and
 runs anywhere pytest does."""
 
 import re
@@ -47,3 +48,17 @@ def test_state_fields_are_documented():
 def test_state_error_bodies_are_documented():
     for body in re.findall(r'jsonify\(\{"error": "([^"]+)"\}\)', SOURCE):
         assert body in DOCS, f"error body not documented: {body!r}"
+
+
+def test_every_test_file_is_listed_in_agents_md_and_readme():
+    agents_text = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
+    # Only the file lists count, not mentions elsewhere in the prose.
+    agents = re.search(r"^## Layout\n(.*?)^## ", agents_text, re.S | re.M).group(1)
+    readme = re.search(r"^## Project layout\n.*?```\n(.*?)```", readme_text, re.S | re.M).group(1)
+    names = sorted(p.name for p in ROOT.glob("test_*") if p.suffix in (".py", ".cpp"))
+    assert "test_api_docs.py" in names
+    missing_agents = [n for n in names if f"`{n}`" not in agents]
+    missing_readme = [n for n in names if n not in readme]
+    assert not missing_agents, f"test files not in AGENTS.md's Layout: {missing_agents}"
+    assert not missing_readme, f"test files not in README.md's project tree: {missing_readme}"
