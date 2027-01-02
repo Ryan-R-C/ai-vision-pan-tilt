@@ -264,6 +264,7 @@ tilt = 90 + (0.5 - cy) * 80;   // 80° vertical FOV (inverted Y)
 - [docs/calibration.md](docs/calibration.md): calibration
 - [docs/pid-control.md](docs/pid-control.md): PID control
 - [STUDY_NOTES.md](STUDY_NOTES.md) and `python docs/study-guide.py`: study path
+- [docs/spec/rules.md](docs/spec/rules.md): the rules every change keeps (RN-001 to RN-009)
 - [AGENTS.md](AGENTS.md): notes for coding agents and contributors
 
 ## License

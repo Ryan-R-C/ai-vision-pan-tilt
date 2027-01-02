@@ -12,7 +12,7 @@ The architecture is the one already written in:
 
 - `docs/architecture.md`: the vision bridge, the HTTP/JSON link and the ESP32 side
 - `docs/api.md`: the `/state` contract
-- `AGENTS.md`: section "Things to keep consistent"
+- `docs/spec/rules.md`: the invariants, RN-001 to RN-009 (until 2027-01-02 the section "Things to keep consistent" of `AGENTS.md`)
 
 Adopting Trama changes none of it.
 

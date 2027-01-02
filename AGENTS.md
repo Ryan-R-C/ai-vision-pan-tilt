@@ -31,7 +31,7 @@ AI Vision Pan/Tilt: a Python "vision bridge" runs YOLO11 detection + pose estima
 - `test_calibration.py` + `test_calibration.cpp` - same approach for `calibration.h` (pose sequence, pose timing, millis() wrap, center clamping, ramped sweep reaching each pose in time), using the defines from `sketch.ino`; the compiled tests are skipped without `g++`/`c++`, the wiring checks always run.
 - `test_trama_config.py` - `.trama/config.toml` and `tools/check.py`: `check_command` runs without a shell, `code_paths` covers every app file (the firmware headers included), and the check script stops at the first failing step.
 - `tools/check.py` - the project check (ruff errors only, then pytest), one command for `[app] check_command` in `.trama/config.toml` and for humans.
-- `docs/` - `architecture.md`, `api.md`, `calibration.md`, `pid-control.md`, `study-guide.py`.
+- `docs/` - `architecture.md`, `api.md`, `calibration.md`, `pid-control.md`, `study-guide.py`; `spec/` (Trama: briefing, current state, `rules.md` with the invariants, `02-rules.md` with their hashes) and `adr/`.
 - `PYTHON_SETUP.md`, `STUDY_NOTES.md` - setup and study notes.
 - `.github/workflows/` - CI: `tests.yml` (pytest), `firmware.yml` (compiles the sketch for the ESP32 with arduino-cli), `lint.yml` (ruff).
 
@@ -67,15 +67,7 @@ ESP32 simulation (manual, in the browser): open a new Wokwi ESP32 project (https
 
 ## Things to keep consistent
 
-- The `/state` JSON shape (`docs/api.md`) is consumed by both `dashboard/index.html` and `sketch.ino`; a change to one side needs the others (and the docs and tests) updated.
-- `/state` returns `503` before the first frame and when no frame arrived for `STALE_AFTER_S` (2 s); the dashboard relies on this to show signal loss.
-- `/video_feed` is restricted to localhost.
-- The coordinate-to-angle formula (110° pan FOV, 80° tilt FOV, inverted Y) is duplicated in `sketch.ino`, `test_validation.py` and the docs.
-- Every file of the sketch folder (`sketch.ino` and each local header it `#include`s, such as `pid_controller.h`, `target_loss.h` and `calibration.h`) must be copied in `firmware.yml` and listed in its `paths`, and in the Wokwi copy list (README, AGENTS.md); `test_pid_controller.py` checks the workflow.
-- The PID gains and limits (`USE_PID`, `PID_KP`, `PID_KI`, `PID_KD`, `PID_MAX_SPEED`, `PID_MAX_DT`) live in `sketch.ino`; `test_pid_controller.py` reads them from there, and `docs/pid-control.md` and the README list them.
-- The target loss/recovery timings (`LOST_AFTER_MS`, `LOST_HOLD_MS`, `RETURN_SPEED`) and the demo loss constants (`DEMO_SIMULATE_LOSS`, `DEMO_CYCLE_MS`, `DEMO_LOSS_MS`) live in `sketch.ino`; `test_target_loss.py` reads them from there, and `docs/architecture.md`, `docs/calibration.md` and the README list them.
-- The calibration sweep constants (`CALIBRATION_MODE`, `CAL_HOLD_MS`, `CAL_SPEED`; `CALIBRATION_MODE` ships as `0`) live in `sketch.ino`; `test_calibration.py` reads them from there, and `docs/calibration.md` and the README list them. `PAN_CENTER`/`TILT_CENTER` are the center trims (no separate offset defines) and `PAN_MIN`/`PAN_MAX`/`TILT_MIN`/`TILT_MAX` the absolute limits; the sweep, the mapping and the return to center all use them.
-- Ultralytics and the YOLO weights are AGPL-3.0; the repo's own code is MIT (`LICENSE`). Mention any new third-party dependency and its license in the README's License section.
+The invariants (the `/state` contract, the 503 on stale frames, the localhost-only video feed, the coordinate formula, the sketch-folder file lists, where the PID, target-loss and calibration constants live, and the licenses) are in `docs/spec/rules.md` as RN-001 to RN-009. Read them before any change to the bridge, the dashboard, the firmware, the workflows or the dependencies. A rule change goes there, with its hash updated in `docs/spec/02-rules.md`.
 
 ## Conventions
 
