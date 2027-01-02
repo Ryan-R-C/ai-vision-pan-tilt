@@ -30,6 +30,7 @@ AI Vision Pan/Tilt: a Python "vision bridge" runs YOLO11 detection + pose estima
 - `test_target_loss.py` + `test_target_loss.cpp` - same approach for `target_loss.h` (phase timing, millis() wrap, return to center in closed loop with the PID), using the defines from `sketch.ino`; the compiled tests are skipped without `g++`/`c++`, the wiring checks always run.
 - `test_calibration.py` + `test_calibration.cpp` - same approach for `calibration.h` (pose sequence, pose timing, millis() wrap, center clamping, ramped sweep reaching each pose in time), using the defines from `sketch.ino`; the compiled tests are skipped without `g++`/`c++`, the wiring checks always run.
 - `test_trama_config.py` - `.trama/config.toml` and `tools/check.py`: `check_command` runs without a shell, `code_paths` covers every app file (the firmware headers included), and the check script stops at the first failing step.
+- `test_spec_hashes.py` - the sha256 of each source in `docs/spec/02-rules.md` matches the file (a rule change without its hash update fails CI), and the RN IDs in `docs/spec/rules.md` are unique and sequential.
 - `tools/check.py` - the project check (ruff errors only, then pytest), one command for `[app] check_command` in `.trama/config.toml` and for humans.
 - `docs/` - `architecture.md`, `api.md`, `calibration.md`, `pid-control.md`, `study-guide.py`; `spec/` (Trama: briefing, current state, `rules.md` with the invariants, `02-rules.md` with their hashes) and `adr/`.
 - `PYTHON_SETUP.md`, `STUDY_NOTES.md` - setup and study notes.
