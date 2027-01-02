@@ -5,8 +5,8 @@ docs_language = "en"
 
 [app]
 path = "."
-check_command = "ruff check --isolated --select E4,E7,E9,F . && pytest"
-code_paths = ["vision_bridge.py", "dashboard/**", "sketch.ino", "diagram.json", "test_*.py"]
+check_command = "python tools/check.py"
+code_paths = ["vision_bridge.py", "dashboard/**", "sketch.ino", "*.h", "diagram.json", "libraries.txt", "tools/**", "test_*.py", "test_*.cpp"]
 
 [tools]
 enabled = ["claude-code"]

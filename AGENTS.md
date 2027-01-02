@@ -29,6 +29,8 @@ AI Vision Pan/Tilt: a Python "vision bridge" runs YOLO11 detection + pose estima
 - `test_pid_controller.py` + `test_pid_controller.cpp` - compiles `pid_controller.h` with the host C++ compiler and runs it against a simulated servo axis, using the gains from `sketch.ino`; skipped when neither `g++` nor `c++` is installed.
 - `test_target_loss.py` + `test_target_loss.cpp` - same approach for `target_loss.h` (phase timing, millis() wrap, return to center in closed loop with the PID), using the defines from `sketch.ino`; the compiled tests are skipped without `g++`/`c++`, the wiring checks always run.
 - `test_calibration.py` + `test_calibration.cpp` - same approach for `calibration.h` (pose sequence, pose timing, millis() wrap, center clamping, ramped sweep reaching each pose in time), using the defines from `sketch.ino`; the compiled tests are skipped without `g++`/`c++`, the wiring checks always run.
+- `test_trama_config.py` - `.trama/config.toml` and `tools/check.py`: `check_command` runs without a shell, `code_paths` covers every app file (the firmware headers included), and the check script stops at the first failing step.
+- `tools/check.py` - the project check (ruff errors only, then pytest), one command for `[app] check_command` in `.trama/config.toml` and for humans.
 - `docs/` - `architecture.md`, `api.md`, `calibration.md`, `pid-control.md`, `study-guide.py`.
 - `PYTHON_SETUP.md`, `STUDY_NOTES.md` - setup and study notes.
 - `.github/workflows/` - CI: `tests.yml` (pytest), `firmware.yml` (compiles the sketch for the ESP32 with arduino-cli), `lint.yml` (ruff).
@@ -43,6 +45,9 @@ pip install -r requirements.txt          # ultralytics pulls in PyTorch (large)
 # Tests, exactly as CI runs them
 pip install -r requirements.txt pytest
 pytest
+
+# Full check: ruff (errors only, as lint.yml) then pytest; needs ruff installed
+python tools/check.py
 
 # Quick checks (runs this file with pytest)
 python test_validation.py                 # prints "All tests passed! ✓"
