@@ -74,7 +74,7 @@ Returns current tracking state as JSON.
 | `track_id` | int | - | Persistent unique ID |
 | `cx` | float | 0.0-1.0 | Normalized center X |
 | `cy` | float | 0.0-1.0 | Normalized center Y |
-| `keypoints` | array/null | - | 17x [x, y, conf] (pose only); `null` when no pose matched the track |
+| `keypoints` | array/null | - | 17x [x, y, conf] (pose only); `null` when no pose matched the track. A keypoint the model returns with a non-finite value is sent as `[0, 0, 0]`, so the JSON stays valid |
 | `bbox` | array | 0.0-1.0 | [x1, y1, x2, y2] normalized corners |
 
 ### Errors
@@ -252,7 +252,7 @@ curl http://localhost:8000/health
 
 `running` is `true` while the capture loop runs. It is `false` before the
 bridge starts, after it is stopped, and after the loop ended by itself: a
-video file that ran out of frames, or an unhandled processing error (the
+video file that yields no frames, or an unhandled processing error (the
 error is printed to the console).
 
 ---

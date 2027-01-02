@@ -38,7 +38,19 @@ Every roadmap item that only needs code is done.
 Open pull requests (stack and merge order)
 ------------------------------------------
 
-1. fix: /health reports the capture loop as stopped after a processing error. Branch claude/modest-shannon-m98ybh-10, base main. Stack: 1 of N (more stacked on it).
+1. #36 fix: report the capture loop as stopped after a processing
+   error. Branch claude/modest-shannon-m98ybh-10, base main.
+   Stack: 1 of 3. Merge first.
+
+2. #37 fix: keep /state valid JSON when a pose keypoint is not
+   finite. Branch claude/modest-shannon-m98ybh-11, base
+   claude/modest-shannon-m98ybh-10. Merge after item 1, after switching
+   its base to main.
+
+3. docs: list every test file in AGENTS.md and README, fix stale
+   wording, ignore agent worktrees. Branch claude/modest-shannon-m98ybh-12,
+   base claude/modest-shannon-m98ybh-11. Merge after item 2, after
+   switching its base to main.
 
 Head branches are not deleted on merge. Switch the next pull request's
 base to `main` right after each merge.
