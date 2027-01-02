@@ -26,6 +26,7 @@ Done and in `main`:
 - Click a box on the video to lock/unlock (#32, landed by #33)
 - Dashboard re-reads GET /aim when the server comes back (#34)
 - Session memory, worktree orchestration, stacked-PR workflow (#35)
+- Rescue of #37, #38, #39: non-finite keypoints, HTTP connect timeout, test-file lists (#40)
 - /health reports the capture loop as stopped after a processing error (#36)
 
 Open roadmap item:
@@ -39,22 +40,11 @@ Every roadmap item that only needs code is done.
 Open pull requests (stack and merge order)
 ------------------------------------------
 
-#37, #38 and #39 were merged into old branches; #40 brings them to main.
+#40 is in main. #41, #42, #43 and #44 were merged into their stacked base
+branches instead of main; #45 brings all four to main.
 
-1. #40 fix: rescue of #37, #38 and #39 into main. Branch
-   claude/land-37-39-on-main, base main. Merge first.
-
-2. #41 fix(trama): run the project check as one command without a shell
-   (tools/check.py, code_paths). Branch claude/trama-check-command, base
-   claude/land-37-39-on-main. Switch its base to main after item 1.
-
-3. #42 docs(spec): move the invariants to docs/spec/rules.md (RN-001 to
-   RN-009) and hash only rules. Branch claude/trama-rules-file, base
-   claude/trama-check-command. Switch its base to main after item 2.
-
-4. #43 test: check the spec index hashes (test_spec_hashes.py). Branch
-   claude/trama-hash-test, base claude/trama-rules-file. Switch its base
-   to main after item 3.
+1. #45 fix: rescue of #41, #42, #43 and #44 into main. Branch
+   fix/land-trama-adoption-on-main, base main.
 
 Head branches are not deleted on merge. Switch the next pull request's
 base to `main` right after each merge.
