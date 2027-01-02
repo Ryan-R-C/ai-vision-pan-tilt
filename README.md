@@ -123,6 +123,8 @@ pytest
 python test_validation.py   # Expected: All tests passed! ✓
 ```
 
+`python tools/check.py` runs ruff (errors only, as `lint.yml`) and then pytest, and stops at the first failure; it needs ruff installed (`pip install ruff`).
+
 ## Project layout
 
 ```
@@ -154,6 +156,8 @@ ai-vision-pan-tilt/
 ├── test_target_loss.cpp           # Host harness for the target loss tests
 ├── test_calibration.py            # Calibration sweep tests (pytest + g++)
 ├── test_calibration.cpp           # Host harness for the calibration tests
+├── test_trama_config.py           # Trama config: check command without a shell, code paths (pytest)
+├── tools/check.py                 # Project check: ruff (errors only) then pytest
 ├── PYTHON_SETUP.md                # Python environment notes
 ├── STUDY_NOTES.md                 # Study notes and getting started
 ├── .github/workflows/             # CI: tests.yml, firmware.yml, lint.yml

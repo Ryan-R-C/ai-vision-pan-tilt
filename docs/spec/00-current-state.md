@@ -8,7 +8,7 @@ Python vision bridge (`vision_bridge.py`: YOLO11 detection and pose, ByteTrack, 
 
 ## Check
 
-`ruff check --isolated --select E4,E7,E9,F . && pytest`
+`ruff check --isolated --select E4,E7,E9,F . && pytest` at adoption. Since then `python tools/check.py` runs the same two steps as one command, because Trama's end-of-turn hook runs `check_command` without a shell.
 
 ## Tests
 

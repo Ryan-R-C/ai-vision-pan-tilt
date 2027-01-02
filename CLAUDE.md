@@ -36,4 +36,4 @@ This repository adopted Trama in `ADOPTION` mode (`.trama/config.toml`). With th
 - **Implement:** a task, or a card in Approved or In Progress, is implemented as the "Workflow" in `AGENTS.md` says: one branch and one PR per task, stacked with the merge order in the description, no merge, CI green. Do not use `trama-agent:implement`, which generates Python skeletons in the Trama scaffold format.
 - **Architecture:** ADR `docs/adr/0001` points to the decisions that already exist; do not call `trama-agent:architecture` to redesign.
 - **Without the CLI:** if `uv run trama` fails (CLI not installed), follow `AGENTS.md` and this file as before and tell the owner. Never treat a gate as approved.
-- **Review:** `ruff check --isolated --select E4,E7,E9,F .` and `pytest`, then the PR's CI; then `trama-agent:review <ID>` writes `docs/reviews/<ID>.md`.
+- **Review:** `python tools/check.py` (ruff errors only, then `pytest`), then the PR's CI; then `trama-agent:review <ID>` writes `docs/reviews/<ID>.md`.
