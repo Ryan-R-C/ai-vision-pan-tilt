@@ -157,6 +157,7 @@ ai-vision-pan-tilt/
 ├── test_calibration.py            # Calibration sweep tests (pytest + g++)
 ├── test_calibration.cpp           # Host harness for the calibration tests
 ├── test_trama_config.py           # Trama config: check command without a shell, code paths (pytest)
+├── test_spec_hashes.py            # Trama spec index: hashes match the rule files (pytest)
 ├── tools/check.py                 # Project check: ruff (errors only) then pytest
 ├── PYTHON_SETUP.md                # Python environment notes
 ├── STUDY_NOTES.md                 # Study notes and getting started

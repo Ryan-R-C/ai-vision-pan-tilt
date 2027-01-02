@@ -2,7 +2,7 @@
 
 The invariants every change must keep. They were the section "Things to keep consistent" of `AGENTS.md`; they moved here on 2027-01-02 so that the spec gate (`docs/spec/02-rules.md`) tracks the rules and not the file lists and commands around them. The wording is unchanged.
 
-Changing a rule: edit it here, update its hash in `docs/spec/02-rules.md` in the same commit (`sha256sum docs/spec/rules.md`), and say in the pull request which RN changed. That reopens the spec gate until the owner approves again.
+Changing a rule: edit it here, update its hash in `docs/spec/02-rules.md` in the same commit (`sha256sum docs/spec/rules.md`; `test_spec_hashes.py` fails CI if you forget), and say in the pull request which RN changed. That reopens the spec gate until the owner approves again.
 
 ## RN-001: `/state` contract shared by three consumers
 
