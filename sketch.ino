@@ -408,6 +408,9 @@ bool fetchState() {
   }
   
   HTTPClient http;
+  // setTimeout() bounds reads only; the TCP connect has its own timeout
+  // (5 s by default), so bound both. The DNS lookup is covered by neither.
+  http.setConnectTimeout(HTTP_TIMEOUT);
   http.setTimeout(HTTP_TIMEOUT);
   http.begin(STATE_URL);
   
@@ -562,7 +565,9 @@ void loop() {
   loopCount++;
 
   // Time since the previous loop() for the PID, in seconds. Clamped so a slow
-  // HTTP request (up to HTTP_TIMEOUT) does not become one huge step.
+  // HTTP request does not become one huge step (connect and read are each
+  // bounded by HTTP_TIMEOUT, so a dead bridge costs up to about
+  // 2 x HTTP_TIMEOUT per poll; the DNS lookup is not bounded by either).
   unsigned long nowMicros = micros();
   float dt = (nowMicros - lastMicros) / 1000000.0f;
   lastMicros = nowMicros;
@@ -592,7 +597,8 @@ void loop() {
   // Target loss and recovery: the phase follows from the age of the last
   // sample with a target (see target_loss.h). Read millis() again: the poll
   // above stamps its sample with millis(), which can be later than `now`
-  // (an HTTP request takes up to HTTP_TIMEOUT), and a sample "from the
+  // (an HTTP request can take about 2 x HTTP_TIMEOUT: connect and read are
+  // each bounded by it, the DNS lookup by neither), and a sample "from the
   // future" would wrap around to a huge age.
   unsigned long phaseNow = millis();
   TargetPhase phase = lossTracker.phase(phaseNow);

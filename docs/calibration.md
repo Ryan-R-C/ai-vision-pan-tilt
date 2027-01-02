@@ -199,7 +199,8 @@ the last angle for `LOST_HOLD_MS`, then returns to center at `RETURN_SPEED`
 - `LOST_HOLD_MS` is how long the camera keeps looking where the target left,
   which helps when people step briefly out of view.
 - The ramp advances by `RETURN_SPEED * dt`, with `dt` capped at `PID_MAX_DT`
-  (0.1 s). While HTTP polls block (bridge down, up to `HTTP_TIMEOUT` each),
+  (0.1 s). While HTTP polls block (bridge down; connect and read are each
+  bounded by `HTTP_TIMEOUT`, so up to about twice that per poll),
   the real return is slower than `RETURN_SPEED`; the phase timing itself is
   unaffected.
 - Lower `RETURN_SPEED` for a gentler return on real hardware (heavy camera,

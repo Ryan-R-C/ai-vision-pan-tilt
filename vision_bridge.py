@@ -64,6 +64,7 @@ def match_pose_keypoints(
     Returns {detection index: [[x, y, conf], ...]}. Each pose goes to at most
     one detection and each detection gets at most one pose, best overlap
     first; pairs below min_iou and detections outside person_mask get none.
+    A keypoint with a non-finite x, y or conf becomes [0.0, 0.0, 0.0].
     """
     if len(det_boxes) == 0 or len(pose_boxes) == 0:
         return {}
@@ -76,10 +77,12 @@ def match_pose_keypoints(
     matched: Dict[int, List[List[float]]] = {}
     while iou.size and iou.max() >= min_iou:
         d, p = np.unravel_index(np.argmax(iou), iou.shape)
-        matched[int(d)] = [
+        kpts = [
             [float(pose_xy[p, j, 0]), float(pose_xy[p, j, 1]), float(pose_conf[p, j])]
             for j in range(pose_xy.shape[1])
         ]
+        # NaN/inf would make /state invalid JSON: send such a point as unseen.
+        matched[int(d)] = [k if _finite_keypoint(k) else [0.0, 0.0, 0.0] for k in kpts]
         iou[d, :] = 0.0
         iou[:, p] = 0.0
     return matched
@@ -431,7 +434,7 @@ class VisionBridge:
         return "object"
 
     def _select_primary_target(self, detections: List[Detection]) -> Optional[Detection]:
-        """Select primary target: manual lock-on > largest person > highest confidence."""
+        """Select primary target: manual lock-on > most confident person > most confident detection."""
         if not detections:
             return None
 
@@ -570,7 +573,7 @@ class VisionBridge:
         self._running = True
         print(f"[INFO] Starting processing loop at {self.host}:{self.port}")
 
-        # Whatever ends the loop (stop(), a file that ran out of frames or an
+        # Whatever ends the loop (stop(), a file that yields no frames or an
         # unhandled processing error, which propagates and is printed by the
         # thread), GET /health must then report it as stopped.
         try:

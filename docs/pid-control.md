@@ -76,7 +76,9 @@ center and let it creep back for several seconds. See
 
 `loop()` measures `dt` with `micros()` (wrap-around safe with unsigned
 arithmetic) and clamps it to at most `PID_MAX_DT`. An HTTP request can block
-the loop for up to `HTTP_TIMEOUT` (500 ms); without the clamp that pause would
+the loop: the connect and the read are each bounded by `HTTP_TIMEOUT`
+(500 ms), so up to about 1 s per poll when the bridge is down (the DNS lookup
+of the host name is bounded by neither); without the clamp that pause would
 turn into one large jump. A `dt` of 0 is ignored by the controller.
 
 ## Configuration
