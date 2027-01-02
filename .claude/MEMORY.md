@@ -6,7 +6,7 @@ GitHub first: what actually landed in `main`, and whether any stacked pull
 request was merged into an old branch instead. Update it at the end of
 every plan step.
 
-Last updated: 2027-01-01
+Last updated: 2027-01-02
 
 
 Plan
@@ -26,6 +26,8 @@ Done and in `main`:
 - Click a box on the video to lock/unlock (#32, landed by #33)
 - Dashboard re-reads GET /aim when the server comes back (#34)
 - Session memory, worktree orchestration, stacked-PR workflow (#35)
+- Rescue of #37, #38, #39: non-finite keypoints, HTTP connect timeout, test-file lists (#40)
+- /health reports the capture loop as stopped after a processing error (#36)
 
 Open roadmap item:
 - [ ] Calibration routine for physical hardware: the software (sweep and
@@ -38,19 +40,11 @@ Every roadmap item that only needs code is done.
 Open pull requests (stack and merge order)
 ------------------------------------------
 
-1. #36 fix: report the capture loop as stopped after a processing
-   error. Branch claude/modest-shannon-m98ybh-10, base main.
-   Stack: 1 of 3. Merge first.
+#40 is in main. #41, #42, #43 and #44 were merged into their stacked base
+branches instead of main; #45 brings all four to main.
 
-2. #37 fix: keep /state valid JSON when a pose keypoint is not
-   finite. Branch claude/modest-shannon-m98ybh-11, base
-   claude/modest-shannon-m98ybh-10. Merge after item 1, after switching
-   its base to main.
-
-3. docs: list every test file in AGENTS.md and README, fix stale
-   wording, ignore agent worktrees. Branch claude/modest-shannon-m98ybh-12,
-   base claude/modest-shannon-m98ybh-11. Merge after item 2, after
-   switching its base to main.
+1. #45 fix: rescue of #41, #42, #43 and #44 into main. Branch
+   fix/land-trama-adoption-on-main, base main.
 
 Head branches are not deleted on merge. Switch the next pull request's
 base to `main` right after each merge.
@@ -77,9 +71,11 @@ Taken:
 - This memory file is committed and read at the start of each session.
 
 Pending (only the owner can do these):
-- Approve the Trama spec again (`/trama-agent:approve spec
-  docs/spec/02-rules.md`): the hashes of AGENTS.md and docs/api.md
-  changed in several pull requests, which reopens the gate.
+- Approve the Trama spec (`/trama-agent:approve spec
+  docs/spec/02-rules.md`) once the Trama tag trama-agent-v0.1.0 exists:
+  it has never been approved. Since #42 the gate hashes only
+  docs/spec/rules.md and docs/api.md, so AGENTS.md edits no longer
+  reopen it.
 - Run the calibration sweep on the physical rig (docs/calibration.md,
   Step 7), then tick the roadmap box.
 - Record the Wokwi demo GIF (any text in it in English).
@@ -90,6 +86,9 @@ Pending (only the owner can do these):
 Notes
 -----
 
+- Trama here is a partial adoption (owner's choice, 2027-01-02): spec gate
+  over the rules and the /state contract, check_command, no plan gate per
+  task, no trama-agent:implement.
 - The Trama CLI is not installed in cloud sessions; follow AGENTS.md and
   never treat a gate as approved.
 - Tests need node and g++ (both present in the cloud image); ruff is

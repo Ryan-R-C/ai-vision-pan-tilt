@@ -40,3 +40,6 @@ wokwi-simulation-data/
 
 # Agent worktrees (see CLAUDE.md)
 .claude/worktrees/
+
+# Trama hook state (end-of-turn failure counter)
+.trama/tmp/

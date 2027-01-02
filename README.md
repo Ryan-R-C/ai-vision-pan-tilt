@@ -123,6 +123,8 @@ pytest
 python test_validation.py   # Expected: All tests passed! ✓
 ```
 
+`python tools/check.py` runs ruff (errors only, as `lint.yml`) and then pytest, and stops at the first failure; it needs ruff installed (`pip install ruff`).
+
 ## Project layout
 
 ```
@@ -154,6 +156,9 @@ ai-vision-pan-tilt/
 ├── test_target_loss.cpp           # Host harness for the target loss tests
 ├── test_calibration.py            # Calibration sweep tests (pytest + g++)
 ├── test_calibration.cpp           # Host harness for the calibration tests
+├── test_trama_config.py           # Trama config: check command without a shell, code paths (pytest)
+├── test_spec_hashes.py            # Trama spec index: hashes match the rule files (pytest)
+├── tools/check.py                 # Project check: ruff (errors only) then pytest
 ├── PYTHON_SETUP.md                # Python environment notes
 ├── STUDY_NOTES.md                 # Study notes and getting started
 ├── .github/workflows/             # CI: tests.yml, firmware.yml, lint.yml
@@ -260,6 +265,7 @@ tilt = 90 + (0.5 - cy) * 80;   // 80° vertical FOV (inverted Y)
 - [docs/calibration.md](docs/calibration.md): calibration
 - [docs/pid-control.md](docs/pid-control.md): PID control
 - [STUDY_NOTES.md](STUDY_NOTES.md) and `python docs/study-guide.py`: study path
+- [docs/spec/rules.md](docs/spec/rules.md): the rules every change keeps (RN-001 to RN-009)
 - [AGENTS.md](AGENTS.md): notes for coding agents and contributors
 
 ## License

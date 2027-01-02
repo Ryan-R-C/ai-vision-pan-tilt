@@ -8,7 +8,7 @@ Python vision bridge (`vision_bridge.py`: YOLO11 detection and pose, ByteTrack, 
 
 ## Check
 
-`ruff check --isolated --select E4,E7,E9,F . && pytest`
+`ruff check --isolated --select E4,E7,E9,F . && pytest` at adoption. Since then `python tools/check.py` runs the same two steps as one command, because Trama's end-of-turn hook runs `check_command` without a shell.
 
 ## Tests
 
@@ -16,7 +16,8 @@ Python vision bridge (`vision_bridge.py`: YOLO11 detection and pose, ByteTrack, 
 
 ## Sources of truth
 
-- `AGENTS.md`: rules, layout, verified commands, what to keep consistent, conventions and workflow
+- `AGENTS.md`: layout, verified commands, conventions and workflow
+- `docs/spec/rules.md`: the invariants, RN-001 to RN-009 (moved out of `AGENTS.md` on 2027-01-02)
 - `docs/api.md`: the `/state` JSON contract shared by the bridge, the dashboard and the firmware
 - Plan: the "Roadmap" section of `README.md`.
 
